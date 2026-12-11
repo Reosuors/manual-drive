@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="ar" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Manual Drive — تعلّم السواقة المانيوال</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; padding:0; height:100%; overflow:hidden; background:#0b0b12;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:#f5f3ff;
+    touch-action:none; user-select:none; -webkit-user-select:none; }
+  #scene { position:fixed; inset:0; }
+  #scene canvas { display:block; }
+  .panel { background:linear-gradient(160deg, rgba(42,27,74,.62), rgba(12,9,24,.66));
+    border:1px solid rgba(168,85,247,.5); border-radius:16px;
+    backdrop-filter: blur(10px) saturate(1.3); -webkit-backdrop-filter: blur(10px) saturate(1.3);
+    box-shadow:0 10px 32px rgba(0,0,0,.42), inset 0 1px 0 rgba(233,213,255,.18); }
+  /* top bar */
+  #topbar { position:fixed; top:calc(env(safe-area-inset-top) + 8px); left:8px; right:8px;
+    display:flex; gap:8px; align-items:flex-start; pointer-events:none; z-index:10; }
+  #title { padding:8px 14px; font-weight:800; letter-spacing:.4px; }
+  #title small { display:block; font-weight:600; color:#c4b5fd; font-size:11px; }
+  #prompt { flex:1; padding:8px 14px; text-align:center; min-height:58px; }
+  #prompt .ar { font-size:clamp(15px,2.6vw,21px); font-weight:800; }
+  #prompt .en { font-size:clamp(11px,1.8vw,14px); color:#c4b5fd; font-weight:600; }
+  #prompt .step { font-size:11px; color:#9a8fb8; font-weight:700; }
+  .tbtn { pointer-events:auto; cursor:pointer; padding:10px 12px; font-weight:800; color:#f5f3ff;
+    font-size:13px; text-align:center; }
+  .tbtn:active { background:rgba(139,92,246,.5); }
+  /* gauges */
+  #gauges { position:fixed; left:8px; top:calc(env(safe-area-inset-top) + 84px); padding:8px 10px; z-index:9; }
+  #tach { width:172px; height:112px; display:block; }
+  #speedRow { display:flex; align-items:baseline; gap:8px; justify-content:center; margin-top:-6px; }
+  #speedMph { font-size:34px; font-weight:900; line-height:1; }
+  #speedUnit { font-size:12px; color:#c4b5fd; font-weight:800; }
+  #speedKmh { font-size:12px; color:#9a8fb8; font-weight:700; }
+  #gearBox { text-align:center; margin-top:4px; }
+  #gearNow { display:inline-block; min-width:44px; padding:2px 10px; border-radius:10px;
+    background:#2a1b4a; border:2px solid #8b5cf6; font-size:26px; font-weight:900; }
+  /* clutch bar */
+  #clutchWrap { margin-top:8px; }
+  #clutchWrap .lbl { font-size:11px; font-weight:800; color:#c4b5fd; text-align:center; }
+  #clutchBar { position:relative; height:14px; border-radius:7px; background:#241a3d; overflow:hidden; margin-top:3px; }
+  #clutchBite { position:absolute; top:0; bottom:0; left:35%; width:30%; background:rgba(74,222,128,.45); }
+  #clutchFill { position:absolute; top:0; bottom:0; left:0; width:0%; background:#8b5cf6; }
+  /* steering */
+  #steerWrap { position:fixed; left:14px; bottom:calc(env(safe-area-inset-bottom) + 14px); z-index:9; text-align:center; }
+  #wheel { width:148px; height:148px; border-radius:50%; cursor:grab; position:relative;
+    background:radial-gradient(circle at 50% 50%, #2a1b4a 0 26%, transparent 27%),
+      conic-gradient(from 0deg, #171226 0 100%);
+    border:14px solid #241a3d; box-shadow:0 6px 24px rgba(0,0,0,.55), inset 0 0 0 3px #8b5cf6; }
+  #wheel::before, #wheel::after { content:""; position:absolute; background:#3b2a63; border-radius:6px; }
+  #wheel::before { left:50%; top:50%; width:44%; height:13px; transform:translate(-100%,-50%); }
+  #wheel::after { left:50%; top:50%; width:44%; height:13px; transform:translate(0,-50%); }
+  #wheelHub { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+    width:52px; height:52px; border-radius:50%; background:#2a1b4a; border:3px solid #8b5cf6;
+    display:flex; align-items:center; justify-content:center; font-size:22px; z-index:2; }
+  #steerBtns { display:flex; gap:10px; justify-content:center; margin-top:8px; }
+  .sbtn { width:56px; height:44px; font-size:20px; font-weight:900; cursor:pointer;
+    display:flex; align-items:center; justify-content:center; }
+  /* pedals */
+  #pedals { position:fixed; right:10px; bottom:calc(env(safe-area-inset-bottom) + 12px);
+    display:flex; gap:10px; align-items:flex-end; z-index:9; }
+  .pedal { width:64px; text-align:center; }
+  .pedal .track { position:relative; height:168px; border-radius:14px; background:rgba(23,18,38,.75);
+    border:1px solid rgba(139,92,246,.5); overflow:hidden; cursor:pointer; }
+  .pedal .fill { position:absolute; left:0; right:0; bottom:0; height:0%; }
+  .pedal .pad { position:absolute; left:6px; right:6px; height:44px; bottom:6px; border-radius:10px;
+    background:linear-gradient(180deg,#4c1d95,#2a1b4a); border:2px solid #8b5cf6;
+    display:flex; align-items:center; justify-content:center; font-size:20px; }
+  .pedal .lbl { margin-top:5px; font-size:11px; font-weight:900; line-height:1.25; }
+  .pedal .lbl small { display:block; color:#c4b5fd; font-size:10px; }
+  #pedalClutch .fill { background:rgba(139,92,246,.55); }
+  #pedalBrake .fill { background:rgba(229,72,77,.55); }
+  #pedalGas .fill { background:rgba(74,222,128,.5); }
+  /* minimap */
+  #minimapWrap { position:fixed; right:12px; top:calc(env(safe-area-inset-top) + 84px);
+    padding:6px; z-index:9; text-align:center; }
+  #minimapWrap .lbl { font-size:10px; font-weight:900; color:#c4b5fd; margin-bottom:3px; }
+  #minimap { width:132px; height:132px; display:block; border-radius:10px; cursor:pointer; }
+  #mapDist { font-size:13px; font-weight:900; color:#e9d5ff; min-height:16px; }
+  /* full map */
+  #fullMap { position:fixed; inset:0; z-index:30; display:none; flex-direction:column;
+    background:#10131c; }
+  #fullMapCanvas { flex:1; width:100%; touch-action:none; cursor:crosshair; }
+  #fullMapBar { display:flex; gap:8px; align-items:center; padding:10px;
+    padding-bottom:calc(env(safe-area-inset-bottom) + 10px); background:rgba(16,12,28,.92); }
+  #fullMapBar .ttl { font-weight:900; font-size:17px; }
+  #fullMapDist { flex:1; text-align:center; font-weight:800; color:#c4b5fd; font-size:14px; }
+  .fmbtn { cursor:pointer; padding:11px 15px; font-weight:900; font-size:14px; }
+  .fmbtn:active { background:rgba(139,92,246,.5); }
+  /* gear stick */
+  #gearStick { position:fixed; right:12px; top:calc(env(safe-area-inset-top) + 252px);
+    padding:10px; z-index:9; text-align:center; }
+  #gearStick .lbl { font-size:11px; font-weight:900; color:#c4b5fd; margin-bottom:6px; }
+  #gate { display:grid; grid-template-columns:repeat(3,46px); grid-template-rows:repeat(3,46px); gap:6px;
+    background:radial-gradient(circle at 50% 50%, rgba(139,92,246,.25), transparent 70%); }
+  .gbtn { border-radius:50%; border:2px solid #4c1d95; background:#171226; color:#f5f3ff;
+    font-size:19px; font-weight:900; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+  .gbtn.on { background:#8b5cf6; border-color:#c4b5fd; box-shadow:0 0 16px rgba(139,92,246,.9); }
+  .gbtn.neutral { font-size:14px; }
+  /* start + handbrake */
+  #carBtns { position:fixed; left:50%; transform:translateX(-50%);
+    bottom:calc(env(safe-area-inset-bottom) + 12px); display:flex; gap:12px; z-index:9; }
+  .cbtn { cursor:pointer; padding:12px 16px; font-weight:900; font-size:14px; text-align:center; }
+  .cbtn small { display:block; font-size:10px; color:#c4b5fd; }
+  #startBtn.on { background:rgba(74,222,128,.35); border-color:#4ade80; }
+  #handBtn.on { background:rgba(229,72,77,.4); border-color:#e5484d; }
+  /* toast */
+  #toast { position:fixed; left:50%; top:26%; transform:translate(-50%,-50%) scale(.95);
+    padding:14px 22px; font-size:clamp(16px,3vw,24px); font-weight:900; text-align:center;
+    opacity:0; pointer-events:none; transition:opacity .18s, transform .18s; z-index:20; }
+  #toast.show { opacity:1; transform:translate(-50%,-50%) scale(1); }
+  #toast.bad { border-color:#e5484d; background:rgba(60,12,18,.85); }
+  #toast.good { border-color:#4ade80; background:rgba(10,45,28,.85); }
+  /* menus */
+  .overlay { position:fixed; inset:0; z-index:40; display:flex; align-items:center; justify-content:center;
+    padding:16px; opacity:0; pointer-events:none; transition:opacity .45s ease;
+    background:
+      radial-gradient(ellipse 90% 55% at 50% 108%, rgba(168,85,247,.38), transparent 62%),
+      radial-gradient(ellipse 70% 45% at 82% -6%, rgba(124,58,237,.34), transparent 60%),
+      linear-gradient(180deg, rgba(16,8,36,.30), rgba(8,5,20,.72)); }
+  .overlay.open { opacity:1; pointer-events:auto; }
+  .menuCard { width:min(540px,94vw); max-height:94vh; overflow-y:auto; padding:28px 26px; text-align:center;
+    background:linear-gradient(165deg, rgba(58,36,102,.52), rgba(14,10,28,.66));
+    border:1px solid rgba(196,181,253,.55); border-radius:28px;
+    backdrop-filter: blur(16px) saturate(1.45); -webkit-backdrop-filter: blur(16px) saturate(1.45);
+    box-shadow:0 30px 80px rgba(0,0,0,.62), 0 0 44px rgba(139,92,246,.28),
+      inset 0 1px 0 rgba(255,255,255,.22);
+    transform:translateY(18px) scale(.985); transition:transform .5s cubic-bezier(.2,.9,.25,1.15); }
+  .overlay.open .menuCard { transform:translateY(0) scale(1); }
+  .moon { width:58px; height:58px; margin:0 auto 2px; border-radius:50%; position:relative;
+    box-shadow:14px 6px 0 0 #e9d5ff; transform:rotate(-24deg);
+    filter:drop-shadow(0 0 14px rgba(196,181,253,.95)); }
+  .titleAr { margin:6px 0 0; font-size:clamp(40px,8.5vw,62px); font-weight:950; line-height:1.15;
+    background:linear-gradient(92deg,#ffffff 4%,#e9d5ff 34%,#a855f7 68%,#7c3aed 100%);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+    filter:drop-shadow(0 4px 18px rgba(139,92,246,.55)); }
+  .titleEn { margin:2px 0 0; font-size:clamp(19px,4.4vw,29px); font-weight:950;
+    letter-spacing:.42em; text-indent:.42em; color:#e9d5ff;
+    text-shadow:0 0 18px rgba(168,85,247,.9), 0 2px 8px rgba(0,0,0,.6); }
+  .menuCard h1 { margin:0; font-size:clamp(34px,7vw,54px); font-weight:950; letter-spacing:.5px;
+    background:linear-gradient(90deg,#e9d5ff,#a855f7,#7c3aed); -webkit-background-clip:text;
+    background-clip:text; color:transparent; }
+  .menuCard .sub { color:#ddd6fe; font-weight:800; margin:8px 0 20px; font-size:clamp(14px,2.6vw,18px);
+    text-shadow:0 1px 8px rgba(0,0,0,.65); }
+  .menuBtn { display:block; width:100%; margin:11px 0; padding:16px 18px; border-radius:17px; cursor:pointer;
+    border:1.5px solid rgba(196,181,253,.72);
+    background:linear-gradient(180deg,rgba(168,85,247,.66),rgba(109,40,217,.62));
+    backdrop-filter:blur(8px); color:#fff; font-size:20px; font-weight:950; font-family:inherit;
+    box-shadow:0 12px 30px rgba(76,29,149,.48), inset 0 1px 0 rgba(255,255,255,.35);
+    transition:transform .16s ease, box-shadow .16s ease, background .16s ease; }
+  .menuBtn:hover { transform:translateY(-2px) scale(1.012);
+    box-shadow:0 18px 40px rgba(124,58,237,.62), 0 0 24px rgba(168,85,247,.55),
+      inset 0 1px 0 rgba(255,255,255,.45); }
+  .menuBtn:active { transform:scale(.975); }
+  .menuBtn.secondary { background:linear-gradient(180deg,rgba(42,27,74,.72),rgba(18,12,34,.78)); }
+  .howto { margin-top:18px; text-align:start; color:#ddd6fe; font-size:13.5px; line-height:1.75;
+    background:rgba(10,8,20,.55); border-radius:14px; padding:12px 16px; }
+  .setRow { margin:16px 0; text-align:start; }
+  .setRow .setLbl { font-weight:950; margin-bottom:8px; font-size:16px; }
+  .seg { display:flex; gap:7px; flex-wrap:wrap; }
+  .seg button { flex:1; min-width:96px; padding:11px 8px; border-radius:12px; cursor:pointer;
+    border:2px solid #4c1d95; background:#171226; color:#f5f3ff; font-weight:900; font-family:inherit; font-size:14px; }
+  .seg button.on { background:#8b5cf6; border-color:#e9d5ff; box-shadow:0 0 14px rgba(168,85,247,.8); }
+  .setRow input[type=range] { width:100%; accent-color:#a855f7; height:34px; }
+  .setVal { color:#c4b5fd; font-weight:900; }
+  @media (max-width: 760px) {
+    #gauges { transform:scale(.78); transform-origin:top left; }
+    #wheel { width:112px; height:112px; border-width:11px; }
+    .pedal { width:54px; } .pedal .track { height:138px; }
+    #gate { grid-template-columns:repeat(3,40px); grid-template-rows:repeat(3,40px); }
+    #gearStick { top:auto; bottom:calc(env(safe-area-inset-bottom) + 196px); }
+    #minimap { width:92px; height:92px; }
+    #title { display:none; }
+    #carBtns { bottom:calc(env(safe-area-inset-bottom) + 196px); }
+  }
+</style>
+</head>
+<body>
+<div id="scene"></div>
+
+<div id="topbar">
+  <div id="title" class="panel">Manual Drive<small>تعلّم السواقة المانيوال</small></div>
+  <div id="prompt" class="panel">
+    <div class="step" id="promptStep"></div>
+    <div class="ar" id="promptAr"></div>
+    <div class="en" id="promptEn"></div>
+  </div>
+  <div class="tbtn panel" id="modeBtn">حرّ<br><small>Free</small></div>
+  <div class="tbtn panel" id="camBtn">كاميرا<br><small>Camera</small></div>
+  <div class="tbtn panel" id="resetBtn">إعادة<br><small>Reset</small></div>
+  <div class="tbtn panel" id="pauseBtn">⏸️<br><small>Pause</small></div>
+</div>
+
+<div id="gauges" class="panel">
+  <canvas id="tach" width="344" height="224"></canvas>
+  <div id="speedRow"><span id="speedMph">0</span><span id="speedUnit">mph</span><span id="speedKmh">0 km/h</span></div>
+  <div id="gearBox"><span id="gearNow">N</span></div>
+  <div id="clutchWrap">
+    <div class="lbl">الكلتش · CLUTCH <span style="color:#4ade80">(الأخضر = نقطة العض)</span></div>
+    <div id="clutchBar"><div id="clutchBite"></div><div id="clutchFill"></div></div>
+  </div>
+</div>
+
+<div id="steerWrap">
+  <div id="wheel"><div id="wheelHub">🛞</div></div>
+  <div id="steerBtns">
+    <div class="sbtn panel" id="steerL">◀</div>
+    <div class="sbtn panel" id="steerR">▶</div>
+  </div>
+</div>
+
+<div id="minimapWrap" class="panel">
+  <div class="lbl">أولدهام · OLDHAM</div>
+  <canvas id="minimap" width="264" height="264"></canvas>
+  <div id="mapDist"></div>
+</div>
+
+<div id="gearStick" class="panel">
+  <div class="lbl">الغيار · GEAR</div>
+  <div id="gate">
+    <button class="gbtn" data-gear="1">1</button>
+    <button class="gbtn" data-gear="3">3</button>
+    <button class="gbtn" data-gear="5">5</button>
+    <button class="gbtn neutral" data-gear="0">N</button>
+    <button class="gbtn neutral" data-gear="0">N</button>
+    <button class="gbtn neutral" data-gear="0">N</button>
+    <button class="gbtn" data-gear="2">2</button>
+    <button class="gbtn" data-gear="4">4</button>
+    <button class="gbtn" data-gear="-1">R</button>
+  </div>
+</div>
+
+<div id="pedals">
+  <div class="pedal" id="pedalClutch">
+    <div class="track"><div class="fill"></div><div class="pad">🦶</div></div>
+    <div class="lbl">كلتش<small>CLUTCH</small></div>
+  </div>
+  <div class="pedal" id="pedalBrake">
+    <div class="track"><div class="fill"></div><div class="pad">🛑</div></div>
+    <div class="lbl">فرامل<small>BRAKE</small></div>
+  </div>
+  <div class="pedal" id="pedalGas">
+    <div class="track"><div class="fill"></div><div class="pad">⚡</div></div>
+    <div class="lbl">بنزين<small>GAS</small></div>
+  </div>
+</div>
+
+<div id="carBtns">
+  <div class="cbtn panel" id="startBtn">🔑 تشغيل<small>START ENGINE</small></div>
+  <div class="cbtn panel on" id="handBtn">🅿️ فرامل يد<small>HANDBRAKE</small></div>
+</div>
+
+<div id="toast" class="panel"></div>
+
+<div class="overlay open" id="mainMenu">
+  <div class="menuCard">
+    <div class="moon"></div>
+    <div class="titleAr">قيادة مانيوال</div>
+    <div class="titleEn">MANUAL DRIVE</div>
+    <div class="sub" data-ar="تعلّم السواقة المانيوال في أولدهام 🏙️" data-en="Learn manual driving in Oldham 🏙️">تعلّم السواقة المانيوال في أولدهام 🏙️</div>
+    <button class="menuBtn" id="menuStart" data-ar="🏁 ابدأ القيادة" data-en="🏁 Start Driving">🏁 ابدأ القيادة</button>
+    <button class="menuBtn" id="menuLessons" data-ar="🎓 الدروس" data-en="🎓 Lessons">🎓 الدروس</button>
+    <button class="menuBtn secondary" id="menuSettings" data-ar="⚙️ الإعدادات" data-en="⚙️ Settings">⚙️ الإعدادات</button>
+    <div class="howto" id="howto"></div>
+  </div>
+</div>
+
+<div class="overlay" id="pauseMenu">
+  <div class="menuCard">
+    <h1 style="font-size:38px" data-ar="إيقاف مؤقت" data-en="Paused">إيقاف مؤقت</h1>
+    <div class="sub" data-ar="خذ نفس… الكلتش ناطرك 😄" data-en="Take a breath… the clutch is waiting 😄">خذ نفس… الكلتش ناطرك 😄</div>
+    <button class="menuBtn" id="pauseResume" data-ar="▶️ أكمل القيادة" data-en="▶️ Resume">▶️ أكمل القيادة</button>
+    <button class="menuBtn secondary" id="pauseRestart" data-ar="🔄 إعادة البدء" data-en="🔄 Restart">🔄 إعادة البدء</button>
+    <button class="menuBtn secondary" id="pauseSettings" data-ar="⚙️ الإعدادات" data-en="⚙️ Settings">⚙️ الإعدادات</button>
+    <button class="menuBtn secondary" id="pauseHome" data-ar="🏠 القائمة الرئيسية" data-en="🏠 Main Menu">🏠 القائمة الرئيسية</button>
+  </div>
+</div>
+
+<div class="overlay" id="settingsMenu">
+  <div class="menuCard">
+    <h1 style="font-size:38px" data-ar="⚙️ الإعدادات" data-en="⚙️ Settings">⚙️ الإعدادات</h1>
+    <div class="sub" data-ar="ظبط اللعبة على موبايلك" data-en="Tune the game for your phone">ظبط اللعبة على موبايلك</div>
+    <div class="setRow">
+      <div class="setLbl" data-ar="🎨 جودة الجرافيك" data-en="🎨 Graphics Quality">🎨 جودة الجرافيك</div>
+      <div class="seg" id="qualitySeg">
+        <button data-q="low" data-ar="منخفضة" data-en="Low">منخفضة</button>
+        <button data-q="medium" data-ar="متوسطة" data-en="Medium">متوسطة</button>
+        <button data-q="high" data-ar="عالية" data-en="High">عالية</button>
+        <button data-q="ultra" data-ar="فائقة" data-en="Ultra">فائقة</button>
+      </div>
+      <div style="color:#9a8fb8;font-size:12px;margin-top:6px" id="qualityHint"></div>
+    </div>
+    <div class="setRow">
+      <div class="setLbl"><span data-ar="🔊 صوت المحرك" data-en="🔊 Engine Volume">🔊 صوت المحرك</span> · <span class="setVal" id="volVal"></span></div>
+      <input type="range" id="volRange" min="0" max="100" step="1">
+    </div>
+    <div class="setRow">
+      <div class="setLbl"><span data-ar="🛞 حساسية الستيرنغ" data-en="🛞 Steering Sensitivity">🛞 حساسية الستيرنغ</span> · <span class="setVal" id="steerVal"></span></div>
+      <input type="range" id="steerRange" min="50" max="170" step="5">
+    </div>
+    <div class="setRow">
+      <div class="setLbl"><span data-ar="🎥 بُعد الكاميرا" data-en="🎥 Camera Distance">🎥 بُعد الكاميرا</span> · <span class="setVal" id="camVal"></span></div>
+      <input type="range" id="camRange" min="65" max="160" step="5">
+    </div>
+    <div class="setRow">
+      <div class="setLbl" data-ar="🌐 اللغة" data-en="🌐 Language">🌐 اللغة</div>
+      <div class="seg" id="langSeg">
+        <button data-lang="ar">العربية</button>
+        <button data-lang="en">English</button>
+      </div>
+    </div>
+    <button class="menuBtn" id="settingsBack" data-ar="↩️ رجوع" data-en="↩️ Back">↩️ رجوع</button>
+  </div>
+</div>
+
+<div id="fullMap">
+  <canvas id="fullMapCanvas"></canvas>
+  <div id="fullMapBar">
+    <div class="ttl">🗺️ الخريطة · Map</div>
+    <div id="fullMapDist"></div>
+    <div class="fmbtn panel" id="fullMapZoomOut">−</div>
+    <div class="fmbtn panel" id="fullMapZoomIn">+</div>
+    <div class="fmbtn panel" id="fullMapClear">إلغاء الوجهة · Clear</div>
+    <div class="fmbtn panel" id="fullMapClose">إغلاق · Close ✕</div>
+  </div>
+</div>
+
+<script src="js/three.min.js"></script>
+<script src="js/model-data.js"></script>
+<script src="js/drivetrain.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
