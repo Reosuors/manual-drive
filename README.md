@@ -1,15 +1,21 @@
 # Manual Drive — قيادة مانيوال
 
-Learn to drive a **manual** car, free-roaming a high-detail 3D relief of
-**Oldham** (from Ahmad's TerraPrinter STL) in his Koenigsegg Agera model
+Learn to drive a **manual** car in his Koenigsegg Agera model
 (Three.js + Capacitor → Android APK). Fully offline; bilingual Arabic/English UI.
+**Two cities**: **Oldham** (high-detail 3D relief from Ahmad's TerraPrinter
+STL) and **Castelia City** (Ahmad's full SketchUp city model — every building,
+texture and detail preserved, with building collision, a drivable bridge and
+the Statue of Liberty). Pick a city on the main menu; lessons, the GTA-style
+map/routing and settings work in both.
 
 ## The game
 - **Landscape only** (locked in the Android manifest; rotate prompt in a
   portrait browser). HUD laid out for landscape: gauges left, prompt and
   buttons top-centre, minimap top-right, steering bottom-left, gear stick
   and pedals bottom-right.
-- **Main menu** over a dusk orbit of the car/city: Start Driving, Lessons,
+- **Main menu** over a dusk orbit of the car/city: city picker cards
+  (Oldham / Castelia, with a loading bar for Castelia's streamed packs),
+  Start Driving, Lessons,
   Settings. Pause menu in-game (resume / restart / settings / main menu).
 - **Settings**: graphics quality presets (Low/Medium/High/Ultra — pixel
   ratio, shadows, fog/draw distance, clouds), engine volume, steering
