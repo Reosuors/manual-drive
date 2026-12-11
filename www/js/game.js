@@ -1,0 +1,1259 @@
+/* Manual Drive — learn manual driving free-roaming the Oldham relief.
+   Three.js scene + Drivetrain physics. Fixed-timestep simulation (120 Hz)
+   with render interpolation, suspension springs, weight transfer and
+   speed-sensitive steering for smooth, weighty, realistic motion. */
+(function () {
+  'use strict';
+  var clamp = function (v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); };
+  var lerp = function (a, b, t) { return a + (b - a) * t; };
+  function decodeB64(b64, Type) {
+    var bin = atob(b64), buf = new ArrayBuffer(bin.length), u8 = new Uint8Array(buf);
+    for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return new Type(buf);
+  }
+
+  // ---------- world constants ----------
+  var WORLD = 2000;            // terrain tile size, metres (200 STL units)
+  var RELIEF = 92;             // metres of height across the relief
+  var GRID = window.TERRAIN_DATA.grid;
+  var heights = decodeB64(window.TERRAIN_DATA.heights, Uint16Array);
+
+  function gridHeight(gx, gy) {
+    gx = clamp(gx, 0, GRID - 1); gy = clamp(gy, 0, GRID - 1);
+    var x0 = Math.floor(gx), y0 = Math.floor(gy);
+    var x1 = Math.min(x0 + 1, GRID - 1), y1 = Math.min(y0 + 1, GRID - 1);
+    var fx = gx - x0, fy = gy - y0;
+    var h00 = heights[y0 * GRID + x0], h10 = heights[y0 * GRID + x1];
+    var h01 = heights[y1 * GRID + x0], h11 = heights[y1 * GRID + x1];
+    return (lerp(lerp(h00, h10, fx), lerp(h01, h11, fx), fy) / 65535) * RELIEF;
+  }
+  // World x,z in metres, tile centred on origin. Grid gy maps to +z.
+  function groundHeight(x, z) {
+    return gridHeight((x / WORLD + 0.5) * (GRID - 1), (z / WORLD + 0.5) * (GRID - 1));
+  }
+  function groundGradient(x, z) {
+    var e = 4; // sample over 8 m for a smoothed slope
+    return {
+      x: (groundHeight(x + e, z) - groundHeight(x - e, z)) / (2 * e),
+      z: (groundHeight(x, z + e) - groundHeight(x, z - e)) / (2 * e)
+    };
+  }
+
+  // ---------- renderer / scene ----------
+  var container = document.getElementById('scene');
+  var renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  container.appendChild(renderer.domElement);
+
+  var scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x87b5d9);
+  scene.fog = new THREE.Fog(0x9fc3e2, 350, 2600);
+  var camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 5000);
+
+  var hemi = new THREE.HemisphereLight(0xcfe6ff, 0x4a5a3a, 0.95);
+  scene.add(hemi);
+  var sun = new THREE.DirectionalLight(0xfff2d9, 2.1);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.left = -70; sun.shadow.camera.right = 70;
+  sun.shadow.camera.top = 70; sun.shadow.camera.bottom = -70;
+  sun.shadow.camera.far = 400;
+  scene.add(sun); scene.add(sun.target);
+
+  // ---------- terrain mesh (high detail heightfield) ----------
+  (function buildTerrain() {
+    var verts = new Float32Array(GRID * GRID * 3);
+    var colors = new Float32Array(GRID * GRID * 3);
+    var cLow = new THREE.Color(0x6d7a5e), cMid = new THREE.Color(0x4e7a3d);
+    var cHigh = new THREE.Color(0x8a7a52), cRock = new THREE.Color(0x7d7d84);
+    var cUrban = new THREE.Color(0x8d8d94), tmp = new THREE.Color();
+    for (var gy = 0; gy < GRID; gy++) {
+      for (var gx = 0; gx < GRID; gx++) {
+        var i = gy * GRID + gx;
+        var x = (gx / (GRID - 1) - 0.5) * WORLD;
+        var z = (gy / (GRID - 1) - 0.5) * WORLD;
+        var h = heights[i] / 65535 * RELIEF;
+        verts[i * 3] = x; verts[i * 3 + 1] = h; verts[i * 3 + 2] = z;
+        var hx = heights[gy * GRID + Math.min(gx + 1, GRID - 1)] - heights[gy * GRID + Math.max(gx - 1, 0)];
+        var hz = heights[Math.min(gy + 1, GRID - 1) * GRID + gx] - heights[Math.max(gy - 1, 0) * GRID + gx];
+        var slope = Math.hypot(hx, hz) / 65535 * RELIEF / (2 * WORLD / GRID);
+        var t = h / RELIEF;
+        if (t < 0.35) tmp.copy(cLow).lerp(cMid, t / 0.35);
+        else tmp.copy(cMid).lerp(cHigh, (t - 0.35) / 0.65);
+        if (slope > 0.55) tmp.lerp(cRock, Math.min(1, (slope - 0.55) * 1.6));
+        if (t < 0.16 && slope < 0.3) tmp.lerp(cUrban, 0.45); // flat town areas
+        var n = 0.94 + ((gx * 73 + gy * 149) % 13) / 13 * 0.12;
+        colors[i * 3] = tmp.r * n; colors[i * 3 + 1] = tmp.g * n; colors[i * 3 + 2] = tmp.b * n;
+      }
+    }
+    var idx = new Uint32Array((GRID - 1) * (GRID - 1) * 6), k = 0;
+    for (var y = 0; y < GRID - 1; y++) {
+      for (var x2 = 0; x2 < GRID - 1; x2++) {
+        var a = y * GRID + x2, b = a + 1, c = a + GRID, d = c + 1;
+        idx[k++] = a; idx[k++] = c; idx[k++] = b;
+        idx[k++] = b; idx[k++] = c; idx[k++] = d;
+      }
+    }
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    geo.computeVertexNormals();
+    var mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.96, metalness: 0.0
+    }));
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+  })();
+
+  // Clouds: soft flattened spheres drifting slowly.
+  var clouds = new THREE.Group();
+  (function buildClouds() {
+    var mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.82 });
+    for (var i = 0; i < 26; i++) {
+      var cloud = new THREE.Group();
+      var puffs = 3 + Math.floor(Math.random() * 3);
+      for (var j = 0; j < puffs; j++) {
+        var s = new THREE.Mesh(new THREE.SphereGeometry(28 + Math.random() * 42, 10, 8), mat);
+        s.position.set(j * 42 - puffs * 20, Math.random() * 10, Math.random() * 26 - 13);
+        s.scale.y = 0.42;
+        cloud.add(s);
+      }
+      cloud.position.set(Math.random() * 2600 - 1300, 300 + Math.random() * 130, Math.random() * 2600 - 1300);
+      clouds.add(cloud);
+    }
+    scene.add(clouds);
+  })();
+
+  // Boundary posts around the tile edge.
+  (function buildBoundary() {
+    var geo = new THREE.CylinderGeometry(0.16, 0.16, 2.4, 6);
+    var mat = new THREE.MeshStandardMaterial({ color: 0x8b5cf6, emissive: 0x3b1470 });
+    var half = WORLD / 2 - 14, step = 64, count = Math.floor(half * 2 / step) * 4;
+    var inst = new THREE.InstancedMesh(geo, mat, count);
+    var m = new THREE.Matrix4(), n = 0;
+    for (var t = -half; t < half && n < count; t += step) {
+      var pts = [[t, -half], [t, half], [-half, t], [half, t]];
+      for (var j = 0; j < 4 && n < count; j++) {
+        m.makeTranslation(pts[j][0], groundHeight(pts[j][0], pts[j][1]) + 1.2, pts[j][1]);
+        inst.setMatrixAt(n++, m);
+      }
+    }
+    inst.count = n;
+    scene.add(inst);
+  })();
+
+  // ---------- car ----------
+  var carGroup = new THREE.Group();       // yaw + position
+  var bodyGroup = new THREE.Group();      // suspension pitch/roll/bounce
+  carGroup.add(bodyGroup);
+  scene.add(carGroup);
+  var wheelPivots = {};                   // name -> {steer:Group, spin:Group}
+  (function buildCar() {
+    var data = window.CAR_DATA;
+    var pos16 = decodeB64(data.positions, Int16Array);
+    var nor8 = decodeB64(data.normals, Int8Array);
+    var positions = new Float32Array(pos16.length);
+    var normals = new Float32Array(nor8.length);
+    for (var i = 0; i < pos16.length; i++) positions[i] = pos16[i] / 100;
+    for (var j = 0; j < nor8.length; j++) normals[j] = nor8[j] / 127;
+    var materials = {
+      'Body:Car_Texture': new THREE.MeshStandardMaterial({ color: 0x6d28d9, metalness: 0.55, roughness: 0.32 }),
+      'Body:Carbon.003': new THREE.MeshStandardMaterial({ color: 0x14141c, metalness: 0.35, roughness: 0.55 }),
+      'Body:Carbon.002': new THREE.MeshStandardMaterial({ color: 0x23232e, metalness: 0.1, roughness: 0.8 }),
+      'Body:Carbon': new THREE.MeshStandardMaterial({ color: 0x101016, metalness: 0.3, roughness: 0.6 }),
+      'Body:Carbon.001': new THREE.MeshStandardMaterial({ color: 0x1a1a24, metalness: 0.3, roughness: 0.6 }),
+      'Body:Window_Glass': new THREE.MeshStandardMaterial({ color: 0x0e1a2e, metalness: 0.8, roughness: 0.12, transparent: true, opacity: 0.88 }),
+      'Body:Rear_Lights': new THREE.MeshStandardMaterial({ color: 0x7f1d1d, emissive: 0xdc2626, emissiveIntensity: 0.9 })
+    };
+    var tyreMat = new THREE.MeshStandardMaterial({ color: 0x0c0c10, roughness: 0.95 });
+    var rimMat = new THREE.MeshStandardMaterial({ color: 0xc9c9d4, metalness: 0.9, roughness: 0.28 });
+
+    data.segments.forEach(function (seg) {
+      var geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions.slice(), 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(normals.slice(), 3));
+      geo.setIndex(new THREE.BufferAttribute(decodeB64(seg.index, Uint16Array), 1));
+      var wheelName = seg.name.split(':')[0];
+      if (data.wheels[wheelName]) {
+        var c = data.wheels[wheelName];
+        geo.translate(-c[0], -c[1], -c[2]);
+        if (!wheelPivots[wheelName]) {
+          var steer = new THREE.Group();
+          steer.position.set(c[0], c[1], c[2]);
+          var spin = new THREE.Group();
+          steer.add(spin);
+          bodyGroup.add(steer);
+          wheelPivots[wheelName] = { steer: steer, spin: spin, centre: c };
+        }
+        var mesh = new THREE.Mesh(geo, seg.name.endsWith(':tyre') ? tyreMat : rimMat);
+        mesh.castShadow = true;
+        wheelPivots[wheelName].spin.add(mesh);
+      } else {
+        var bodyMesh = new THREE.Mesh(geo, materials[seg.name] || materials['Body:Carbon']);
+        bodyMesh.castShadow = true;
+        bodyGroup.add(bodyMesh);
+      }
+    });
+    // Headlights (emissive blocks at the nose, +Z is forward).
+    var lightMat = new THREE.MeshStandardMaterial({ color: 0xfef9c3, emissive: 0xfde68a, emissiveIntensity: 1.4 });
+    [-0.55, 0.55].forEach(function (x) {
+      var lamp = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.1, 0.06), lightMat);
+      lamp.position.set(x, 0.52, 2.08);
+      bodyGroup.add(lamp);
+    });
+  })();
+
+
+
+  // Violet dust particles for the cinematic menu backdrop.
+  var menuParticles = (function () {
+    var count = 460, pos = new Float32Array(count * 3);
+    for (var i = 0; i < count; i++) {
+      var a = Math.random() * Math.PI * 2, r = 7 + Math.random() * 46;
+      pos[i * 3] = Math.cos(a) * r;
+      pos[i * 3 + 1] = Math.random() * 17 + 0.4;
+      pos[i * 3 + 2] = Math.sin(a) * r;
+    }
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    var pts = new THREE.Points(geo, new THREE.PointsMaterial({
+      color: 0xc084fc, size: 0.34, transparent: true, opacity: 0.85,
+      blending: THREE.AdditiveBlending, depthWrite: false
+    }));
+    scene.add(pts);
+    return pts;
+  })();
+  function setMenuLighting(dusk) {
+    if (dusk) {
+      scene.background.set(0x2b1b4d);
+      scene.fog.color.set(0x4c2a72);
+      sun.color.set(0xffb37a); sun.intensity = 1.75;
+      hemi.color.set(0xb79ced); hemi.groundColor.set(0x2e2140); hemi.intensity = 0.62;
+    } else {
+      scene.background.set(0x87b5d9);
+      scene.fog.color.set(0x9fc3e2);
+      sun.color.set(0xfff2d9); sun.intensity = 2.1;
+      hemi.color.set(0xcfe6ff); hemi.groundColor.set(0x4a5a3a); hemi.intensity = 0.95;
+    }
+    menuParticles.visible = dusk;
+  }
+
+  // ---------- settings (persisted) + menu state ----------
+  var settings = { quality: 'high', volume: 0.8, steerSens: 1.0, camDist: 1.0, lang: 'ar' };
+  try {
+    var savedSettings = JSON.parse(localStorage.getItem('manualDriveSettings') || 'null');
+    if (savedSettings) Object.assign(settings, savedSettings);
+  } catch (e) { /* private mode etc. */ }
+  var uiState = 'menu';           // menu | playing | pause | settings
+  var settingsReturn = 'menu';
+  var QUALITY = {
+    low:    { pixelRatio: 1.0,  shadows: false, shadowSize: 512,  fogNear: 160, fogFar: 1350, far: 2200, clouds: false,
+              hintAr: 'أخف حمل — للموبايلات الضعيفة', hintEn: 'Lightest load — for weaker phones' },
+    medium: { pixelRatio: 1.35, shadows: true,  shadowSize: 1024, fogNear: 260, fogFar: 2000, far: 3000, clouds: true,
+              hintAr: 'توازن بين الشكل والأداء', hintEn: 'Balance of looks and performance' },
+    high:   { pixelRatio: 1.8,  shadows: true,  shadowSize: 2048, fogNear: 350, fogFar: 2600, far: 5000, clouds: true,
+              hintAr: 'موصى بها لموبايلك', hintEn: 'Recommended for your phone' },
+    ultra:  { pixelRatio: 2.5,  shadows: true,  shadowSize: 4096, fogNear: 520, fogFar: 3700, far: 6000, clouds: true,
+              hintAr: 'أقصى دقة ومسافة رؤية', hintEn: 'Maximum sharpness and view distance' }
+  };
+  function saveSettings() {
+    try { localStorage.setItem('manualDriveSettings', JSON.stringify(settings)); } catch (e) {}
+  }
+  function applyQuality() {
+    var q = QUALITY[settings.quality] || QUALITY.high;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = q.shadows;
+    sun.castShadow = q.shadows;
+    if (sun.shadow.mapSize.x !== q.shadowSize) {
+      sun.shadow.mapSize.set(q.shadowSize, q.shadowSize);
+      if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+    }
+    scene.fog.near = q.fogNear; scene.fog.far = q.fogFar;
+    camera.far = q.far; camera.updateProjectionMatrix();
+    clouds.visible = q.clouds;
+    scene.traverse(function (o) { if (o.material) o.material.needsUpdate = true; });
+    var hint = document.getElementById('qualityHint');
+    if (hint) hint.textContent = settings.lang === 'ar' ? q.hintAr : q.hintEn;
+  }
+  function applyLanguage() {
+    document.querySelectorAll('[data-ar]').forEach(function (el) {
+      el.textContent = settings.lang === 'ar' ? el.dataset.ar : el.dataset.en;
+    });
+    var howto = document.getElementById('howto');
+    if (howto) howto.innerHTML = settings.lang === 'ar'
+      ? '🦶 <b>الكلتش</b> يسار، الفرامل وسط، البنزين يمين — اسحب الدواسات بإصبعك<br>' +
+        '⚙️ بدّل الغيار من عصا الغيارات (لازم كلتش للأخير!)<br>' +
+        '🛞 اسحب الستيرنغ أو اضغط الأسهم للتوجيه<br>' +
+        '🗺️ اضغط الخريطة المصغرة لتحديد وجهة واتبع الطريق البنفسجي<br>' +
+        '⌨️ كمبيوتر: W/S بنزين وفرامل، Shift كلتش، A/D توجيه، 1-5/R/N غيارات'
+      : '🦶 <b>Clutch</b> left, brake middle, gas right — drag the pedals<br>' +
+        '⚙️ Change gear with the stick (clutch fully down first!)<br>' +
+        '🛞 Drag the steering wheel or hold the arrows<br>' +
+        '🗺️ Tap the minimap to set a destination, follow the violet route<br>' +
+        '⌨️ PC: W/S gas &amp; brake, Shift clutch, A/D steer, 1-5/R/N gears';
+    if (typeof updatePrompt === 'function') updatePrompt();
+  }
+  function syncSettingsUI() {
+    document.querySelectorAll('#qualitySeg button').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.q === settings.quality);
+    });
+    document.querySelectorAll('#langSeg button').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.lang === settings.lang);
+    });
+    document.getElementById('volRange').value = Math.round(settings.volume * 100);
+    document.getElementById('steerRange').value = Math.round(settings.steerSens * 100);
+    document.getElementById('camRange').value = Math.round(settings.camDist * 100);
+    document.getElementById('volVal').textContent = Math.round(settings.volume * 100) + '%';
+    document.getElementById('steerVal').textContent = Math.round(settings.steerSens * 100) + '%';
+    document.getElementById('camVal').textContent = Math.round(settings.camDist * 100) + '%';
+  }
+  function showOverlay(id) {
+    ['mainMenu', 'pauseMenu', 'settingsMenu'].forEach(function (o) {
+      document.getElementById(o).classList.toggle('open', o === id);
+    });
+  }
+  function openSettings(from) {
+    settingsReturn = from;
+    uiState = 'settings';
+    syncSettingsUI(); applyQuality();
+    showOverlay('settingsMenu');
+  }
+  function startDriving(lessons) {
+    lessonMode = lessons;
+    if (lessons) { lessonStep = 0; resetCar(); }
+    document.getElementById('modeBtn').innerHTML = lessonMode
+      ? 'حرّ<br><small>Free</small>' : 'دروس<br><small>Lessons</small>';
+    uiState = 'playing';
+    showOverlay(null);
+    setMenuLighting(false);
+    updatePrompt();
+    initAudio();
+  }
+
+  // ---------- game state ----------
+  var spawnGx = window.TERRAIN_DATA.spawn.gx, spawnGy = window.TERRAIN_DATA.spawn.gy;
+  var spawn = {
+    x: (spawnGx / (GRID - 1) - 0.5) * WORLD,
+    z: (spawnGy / (GRID - 1) - 0.5) * WORLD
+  };
+  var drive = new Drivetrain();
+  var car = {
+    x: spawn.x, z: spawn.z, heading: 0,           // heading 0 = -Z (north)
+    prevX: spawn.x, prevZ: spawn.z, prevHeading: 0,
+    y: groundHeight(spawn.x, spawn.z), vy: 0,
+    pitch: 0, pitchVel: 0, roll: 0, rollVel: 0,
+    steer: 0, steerInput: 0, yawRate: 0, wheelSpin: 0,
+    longAccel: 0, prevSpeed: 0
+  };
+  var input = { throttle: 0, brake: 0, clutch: 0, handbrake: true };
+  var inputTarget = { throttle: 0, brake: 0, clutch: 0 };
+  var keys = {};
+  var cameraMode = 0; // 0 chase, 1 bonnet
+  var camPos = new THREE.Vector3(car.x, car.y + 4, car.z + 10);
+  var camFov = 62;
+
+  function forwardVec(h) { return { x: Math.sin(h), z: -Math.cos(h) }; }
+  function rightVec(h) { return { x: Math.cos(h), z: Math.sin(h) }; }
+
+  function resetCar() {
+    drive = new Drivetrain();
+    car.x = car.prevX = spawn.x; car.z = car.prevZ = spawn.z;
+    car.heading = car.prevHeading = 0;
+    car.y = groundHeight(car.x, car.z); car.vy = 0;
+    car.pitch = car.roll = car.pitchVel = car.rollVel = 0;
+    car.steer = car.steerInput = car.yawRate = 0;
+    input.handbrake = true;
+    inputTarget.throttle = inputTarget.brake = inputTarget.clutch = 0;
+    input.throttle = input.brake = input.clutch = 0;
+    updateHandbrakeBtn(); updateGearUI();
+  }
+
+  // ---------- audio (synthesised engine) ----------
+  var audio = null;
+  function initAudio() {
+    if (audio) { if (audio.ctx.state === 'suspended') audio.ctx.resume(); return; }
+    try {
+      var ctx = new (window.AudioContext || window.webkitAudioContext)();
+      var osc1 = ctx.createOscillator(); osc1.type = 'sawtooth';
+      var osc2 = ctx.createOscillator(); osc2.type = 'square';
+      var filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 500;
+      var gain = ctx.createGain(); gain.gain.value = 0;
+      osc1.connect(filter); osc2.connect(filter); filter.connect(gain); gain.connect(ctx.destination);
+      osc1.start(); osc2.start();
+      audio = { ctx: ctx, osc1: osc1, osc2: osc2, filter: filter, gain: gain };
+    } catch (e) { audio = null; }
+  }
+  function grindSound() {
+    if (!audio) return;
+    var ctx = audio.ctx, dur = 0.28;
+    var buffer = ctx.createBuffer(1, ctx.sampleRate * dur, ctx.sampleRate);
+    var data = buffer.getChannelData(0);
+    for (var i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+    var src = ctx.createBufferSource(); src.buffer = buffer;
+    var bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2400; bp.Q.value = 6;
+    var g = ctx.createGain(); g.gain.value = 0.22 * settings.volume;
+    src.connect(bp); bp.connect(g); g.connect(ctx.destination); src.start();
+  }
+  function updateAudio() {
+    if (!audio) return;
+    var t = audio.ctx.currentTime;
+    var rpm = Math.max(drive.rpm, 0);
+    var freq = 52 + rpm * 0.019;
+    audio.osc1.frequency.setTargetAtTime(freq, t, 0.03);
+    audio.osc2.frequency.setTargetAtTime(freq * 2.02, t, 0.03);
+    audio.filter.frequency.setTargetAtTime(380 + rpm * 0.16 + input.throttle * 500, t, 0.05);
+    var target = (drive.engineOn ? 0.035 + input.throttle * 0.055 + rpm / 7000 * 0.03 : 0) * settings.volume;
+    audio.gain.gain.setTargetAtTime(target, t, 0.06);
+  }
+
+  // ---------- UI helpers ----------
+  var $ = function (id) { return document.getElementById(id); };
+  var toastTimer = null;
+  function toast(ar, en, kind) {
+    var el = $('toast');
+    el.innerHTML = ar + (en ? '<div style="font-size:14px;color:#e9e4ff">' + en + '</div>' : '');
+    el.className = 'panel show ' + (kind || '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.className = 'panel'; }, 2600);
+  }
+  function updateGearUI() {
+    var label = drive.gear === 0 ? 'N' : (drive.gear === -1 ? 'R' : String(drive.gear));
+    $('gearNow').textContent = label;
+    document.querySelectorAll('.gbtn').forEach(function (b) {
+      b.classList.toggle('on', parseInt(b.dataset.gear, 10) === drive.gear);
+    });
+  }
+  function updateHandbrakeBtn() { $('handBtn').classList.toggle('on', input.handbrake); }
+
+  // ---------- lessons ----------
+  var lessonMode = true, lessonStep = 0, lessonHold = 0, reverseStart = null;
+  var lessons = [
+    { ar: 'شغّل المحرك بزر التشغيل 🔑', en: 'Start the engine',
+      check: function () { return drive.engineOn; } },
+    { ar: 'ادعس الكلتش للأخير 🦶', en: 'Press the clutch fully down',
+      check: function () { return input.clutch > 0.9; } },
+    { ar: 'حط الغيار الأول (1)', en: 'Select 1st gear',
+      check: function () { return drive.gear === 1; } },
+    { ar: 'ارفع الكلتش ببطء لنقطة العض (المنطقة الخضرا) وزيد بنزين شوي', en: 'Lift the clutch slowly to the bite point, add a little gas',
+      check: function () { return input.clutch > 0.42 && input.clutch < 0.68 && drive.rpm > 1050; } },
+    { ar: 'نزّل فرامل اليد وامشِ بسلاسة', en: 'Release the handbrake and move off smoothly',
+      check: function () { return !input.handbrake && drive.speed > 1.6; } },
+    { ar: 'بدّل للغيار الثاني (كلتش → 2 → ارفع الكلتش)', en: 'Shift up to 2nd gear',
+      check: function () { return drive.gear === 2 && drive.speed > 4; } },
+    { ar: 'بدّل للغيار الثالث وتجوّل بالمدينة', en: 'Shift to 3rd and explore the city',
+      check: function () { return drive.gear === 3 && drive.speed > 8; } },
+    { ar: 'خفف ووقف بسلاسة: فرامل + كلتش قبل ما توقف', en: 'Slow down and stop smoothly: brake + clutch before stopping',
+      check: function () { return Math.abs(drive.speed) < 0.2 && (input.clutch > 0.85 || drive.gear === 0) && drive.engineOn; } },
+    { ar: 'طلعة على مرتفع: وقف على منحدر، بعدين امشِ بدون ما ترجع لورا', en: 'Hill start: stop on a slope, then move off without rolling back',
+      check: function (s) { return s.slopeAccel > 0.65 && drive.speed > 1.4 && drive.gear >= 1; } },
+    { ar: 'ريوس: حط R وارجع لورا مسافة منيحة', en: 'Reverse: select R and reverse a good distance',
+      check: function () {
+        if (drive.gear === -1 && reverseStart === null) reverseStart = { x: car.x, z: car.z };
+        if (drive.gear !== -1) reverseStart = null;
+        return reverseStart && Math.hypot(car.x - reverseStart.x, car.z - reverseStart.z) > 14;
+      } },
+    { ar: 'أحسنت! 🎉 خلصت الدروس — تجوّل بحرية بأولدهام', en: 'Well done! Lessons complete — free-roam Oldham',
+      check: function () { return false; } }
+  ];
+  function updatePrompt() {
+    if (!lessonMode) {
+      $('promptStep').textContent = '';
+      $('promptAr').textContent = settings.lang === 'ar' ? 'قيادة حرة بأولدهام 🏙️' : 'Free driving in Oldham 🏙️';
+      $('promptEn').textContent = settings.lang === 'ar'
+        ? 'Free driving — tap the map to set a destination'
+        : 'اضغط الخريطة لتحديد وجهة';
+      return;
+    }
+    var step = lessons[Math.min(lessonStep, lessons.length - 1)];
+    $('promptStep').textContent = 'درس ' + Math.min(lessonStep + 1, lessons.length) + ' / ' + lessons.length;
+    $('promptAr').textContent = settings.lang === 'ar' ? step.ar : step.en;
+    $('promptEn').textContent = settings.lang === 'ar' ? step.en : step.ar;
+  }
+  function updateLessons(dt, slopeAccel) {
+    if (!lessonMode || lessonStep >= lessons.length - 1) return;
+    if (lessons[lessonStep].check({ slopeAccel: slopeAccel })) {
+      lessonHold += dt;
+      if (lessonHold > 0.55) {
+        lessonStep++; lessonHold = 0; reverseStart = null;
+        updatePrompt();
+        toast('أحسنت! ✅', 'Well done!', 'good');
+      }
+    } else lessonHold = 0;
+  }
+
+  // ---------- GTA-style map: thumbnail, routing, minimap, full map ----------
+  var mapThumb = document.createElement('canvas');
+  mapThumb.width = mapThumb.height = 512;
+  (function paintThumb() {
+    var ctx = mapThumb.getContext('2d');
+    var img = ctx.createImageData(512, 512);
+    for (var py = 0; py < 512; py++) {
+      for (var px = 0; px < 512; px++) {
+        var gx = Math.floor(px / 512 * (GRID - 1)), gy = Math.floor(py / 512 * (GRID - 1));
+        var h = heights[gy * GRID + gx] / 65535;
+        var hx = heights[gy * GRID + Math.min(gx + 2, GRID - 1)] - heights[gy * GRID + Math.max(gx - 2, 0)];
+        var shade = clamp(0.72 + hx / 65535 * 6, 0.45, 1.25);
+        var r, g, b;
+        if (h < 0.14) { r = 118; g = 122; b = 112; }
+        else if (h < 0.4) { r = 84; g = 122; b = 70; }
+        else if (h < 0.7) { r = 112; g = 128; b = 72; }
+        else { r = 148; g = 130; b = 96; }
+        var i = (py * 512 + px) * 4;
+        img.data[i] = clamp(r * shade, 0, 255);
+        img.data[i + 1] = clamp(g * shade, 0, 255);
+        img.data[i + 2] = clamp(b * shade, 0, 255);
+        img.data[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  })();
+
+  var waypoint = null;          // {x, z} world metres
+  var route = null;             // [{x,z}, ...] world metres
+  var routeOrigin = null, routeTimer = 0;
+  var beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.2, 2.2, 260, 18, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xa855f7, transparent: true, opacity: 0.35,
+      side: THREE.DoubleSide, depthWrite: false }));
+  beam.visible = false;
+  scene.add(beam);
+  var beamRing = new THREE.Mesh(
+    new THREE.RingGeometry(5, 7, 36),
+    new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
+  beamRing.rotation.x = -Math.PI / 2;
+  beamRing.visible = false;
+  scene.add(beamRing);
+
+  // A* over a 160x160 routing grid; slope-based cost prefers flat ground.
+  var RGRID = 160, RCELL = WORLD / RGRID;
+  var routeHeights = new Float32Array(RGRID * RGRID);
+  for (var rgy = 0; rgy < RGRID; rgy++)
+    for (var rgx = 0; rgx < RGRID; rgx++)
+      routeHeights[rgy * RGRID + rgx] =
+        gridHeight((rgx + 0.5) / RGRID * (GRID - 1), (rgy + 0.5) / RGRID * (GRID - 1));
+  function cellOf(x, z) {
+    return {
+      x: clamp(Math.floor((x / WORLD + 0.5) * RGRID), 0, RGRID - 1),
+      y: clamp(Math.floor((z / WORLD + 0.5) * RGRID), 0, RGRID - 1)
+    };
+  }
+  function computeRoute(fromX, fromZ, toX, toZ) {
+    var start = cellOf(fromX, fromZ), goal = cellOf(toX, toZ);
+    var startI = start.y * RGRID + start.x, goalI = goal.y * RGRID + goal.x;
+    var gScore = new Float32Array(RGRID * RGRID).fill(Infinity);
+    var came = new Int32Array(RGRID * RGRID).fill(-1);
+    var closed = new Uint8Array(RGRID * RGRID);
+    var heap = [], heapF = [];
+    function push(i, f) {
+      heap.push(i); heapF.push(f);
+      var c = heap.length - 1;
+      while (c > 0) {
+        var p = (c - 1) >> 1;
+        if (heapF[p] <= heapF[c]) break;
+        var ti = heap[p]; heap[p] = heap[c]; heap[c] = ti;
+        var tf = heapF[p]; heapF[p] = heapF[c]; heapF[c] = tf;
+        c = p;
+      }
+    }
+    function pop() {
+      var top = heap[0], last = heap.pop(), lastF = heapF.pop();
+      if (heap.length) {
+        heap[0] = last; heapF[0] = lastF;
+        var c = 0;
+        for (;;) {
+          var l = c * 2 + 1, r = l + 1, m = c;
+          if (l < heap.length && heapF[l] < heapF[m]) m = l;
+          if (r < heap.length && heapF[r] < heapF[m]) m = r;
+          if (m === c) break;
+          var ti = heap[m]; heap[m] = heap[c]; heap[c] = ti;
+          var tf = heapF[m]; heapF[m] = heapF[c]; heapF[c] = tf;
+          c = m;
+        }
+      }
+      return top;
+    }
+    gScore[startI] = 0;
+    push(startI, 0);
+    var dirs = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+    var found = false, guard = 0;
+    while (heap.length && guard++ < 60000) {
+      var cur = pop();
+      if (cur === goalI) { found = true; break; }
+      if (closed[cur]) continue;
+      closed[cur] = 1;
+      var cx = cur % RGRID, cy = (cur / RGRID) | 0;
+      for (var d = 0; d < 8; d++) {
+        var nx = cx + dirs[d][0], ny = cy + dirs[d][1];
+        if (nx < 0 || ny < 0 || nx >= RGRID || ny >= RGRID) continue;
+        var ni = ny * RGRID + nx;
+        if (closed[ni]) continue;
+        var stepDist = RCELL * (d < 4 ? 1 : Math.SQRT2);
+        var slope = Math.abs(routeHeights[ni] - routeHeights[cur]) / stepDist;
+        var cost = stepDist * (1 + Math.pow(slope * 5, 2)) * (slope > 1.1 ? 14 : 1);
+        var g = gScore[cur] + cost;
+        if (g < gScore[ni]) {
+          gScore[ni] = g; came[ni] = cur;
+          var hx = (nx - goal.x) * RCELL, hy = (ny - goal.y) * RCELL;
+          push(ni, g + Math.hypot(hx, hy));
+        }
+      }
+    }
+    if (!found && came[goalI] === -1) return null;
+    var cells = [], node = goalI;
+    while (node !== -1) { cells.push(node); node = came[node]; }
+    cells.reverse();
+    var pts = [{ x: fromX, z: fromZ }];
+    for (var i = 1; i < cells.length - 1; i += 2) {
+      pts.push({
+        x: ((cells[i] % RGRID) + 0.5) / RGRID * WORLD - WORLD / 2,
+        z: (((cells[i] / RGRID) | 0) + 0.5) / RGRID * WORLD - WORLD / 2
+      });
+    }
+    pts.push({ x: toX, z: toZ });
+    // Chaikin smoothing (2 passes) for a flowing route line.
+    for (var pass = 0; pass < 2; pass++) {
+      var smooth = [pts[0]];
+      for (var j = 0; j < pts.length - 1; j++) {
+        smooth.push({ x: pts[j].x * 0.75 + pts[j + 1].x * 0.25, z: pts[j].z * 0.75 + pts[j + 1].z * 0.25 });
+        smooth.push({ x: pts[j].x * 0.25 + pts[j + 1].x * 0.75, z: pts[j].z * 0.25 + pts[j + 1].z * 0.75 });
+      }
+      smooth.push(pts[pts.length - 1]);
+      pts = smooth;
+    }
+    return pts;
+  }
+  function routeLength() {
+    if (!route) return waypoint ? Math.hypot(waypoint.x - car.x, waypoint.z - car.z) : 0;
+    var total = 0;
+    for (var i = 1; i < route.length; i++)
+      total += Math.hypot(route[i].x - route[i - 1].x, route[i].z - route[i - 1].z);
+    return total;
+  }
+  function setWaypoint(x, z) {
+    waypoint = { x: clamp(x, -WORLD / 2 + 20, WORLD / 2 - 20),
+                 z: clamp(z, -WORLD / 2 + 20, WORLD / 2 - 20) };
+    route = computeRoute(car.x, car.z, waypoint.x, waypoint.z);
+    routeOrigin = { x: car.x, z: car.z };
+    var gy = groundHeight(waypoint.x, waypoint.z);
+    beam.position.set(waypoint.x, gy + 130, waypoint.z);
+    beamRing.position.set(waypoint.x, gy + 0.4, waypoint.z);
+    beam.visible = beamRing.visible = true;
+    updateDistanceLabel();
+  }
+  function clearWaypoint(arrived) {
+    waypoint = null; route = null;
+    beam.visible = beamRing.visible = false;
+    updateDistanceLabel();
+    if (arrived) toast('وصلت! 🎉', 'You have arrived!', 'good');
+  }
+  function updateDistanceLabel() {
+    var el = $('mapDist');
+    if (!el) return;
+    if (!waypoint) { el.textContent = ''; return; }
+    var d = routeLength();
+    el.textContent = d >= 1000 ? (d / 1000).toFixed(2) + ' km' : Math.round(d) + ' m';
+  }
+
+  // Minimap: rotating (GTA-style), car centred, route + waypoint drawn.
+  var minimap = $('minimap'), mmCtx = minimap.getContext('2d');
+  function drawMinimap() {
+    var S = minimap.width, C = S / 2, view = 420; // metres across
+    var scale = S / view;
+    mmCtx.clearRect(0, 0, S, S);
+    mmCtx.save();
+    mmCtx.beginPath(); mmCtx.arc(C, C, C - 2, 0, Math.PI * 2); mmCtx.clip();
+    mmCtx.translate(C, C);
+    mmCtx.rotate(-car.heading);
+    mmCtx.translate(-car.x * scale, -car.z * scale);
+    mmCtx.drawImage(mapThumb, -WORLD / 2 * scale, -WORLD / 2 * scale, WORLD * scale, WORLD * scale);
+    if (route && route.length > 1) {
+      mmCtx.beginPath();
+      route.forEach(function (p, i) {
+        if (i === 0) mmCtx.moveTo(p.x * scale, p.z * scale);
+        else mmCtx.lineTo(p.x * scale, p.z * scale);
+      });
+      mmCtx.strokeStyle = '#a855f7'; mmCtx.lineWidth = 7; mmCtx.lineJoin = 'round';
+      mmCtx.stroke();
+      mmCtx.strokeStyle = '#e9d5ff'; mmCtx.lineWidth = 2.5; mmCtx.stroke();
+    }
+    if (waypoint) {
+      mmCtx.beginPath();
+      mmCtx.arc(waypoint.x * scale, waypoint.z * scale, 11, 0, Math.PI * 2);
+      mmCtx.fillStyle = '#a855f7'; mmCtx.fill();
+      mmCtx.lineWidth = 4; mmCtx.strokeStyle = '#fff'; mmCtx.stroke();
+    }
+    mmCtx.restore();
+    // North indicator + car arrow (always pointing up).
+    mmCtx.save();
+    mmCtx.translate(C, C); mmCtx.rotate(-car.heading);
+    mmCtx.fillStyle = '#fff'; mmCtx.font = 'bold 20px system-ui'; mmCtx.textAlign = 'center';
+    mmCtx.fillText('N', 0, -C + 24);
+    mmCtx.restore();
+    mmCtx.beginPath();
+    mmCtx.moveTo(C, C - 15); mmCtx.lineTo(C - 10, C + 12); mmCtx.lineTo(C, C + 6); mmCtx.lineTo(C + 10, C + 12);
+    mmCtx.closePath();
+    mmCtx.fillStyle = '#fff'; mmCtx.fill();
+    mmCtx.lineWidth = 3; mmCtx.strokeStyle = '#6d28d9'; mmCtx.stroke();
+    mmCtx.beginPath(); mmCtx.arc(C, C, C - 2, 0, Math.PI * 2);
+    mmCtx.lineWidth = 4; mmCtx.strokeStyle = 'rgba(139,92,246,.8)'; mmCtx.stroke();
+  }
+
+  // Full map overlay: pan/zoom, tap to set waypoint.
+  var fullMap = { open: false, scale: 0, cx: 0, cz: 0 };
+  function openFullMap() {
+    fullMap.open = true;
+    $('fullMap').style.display = 'flex';
+    var c = $('fullMapCanvas');
+    c.width = window.innerWidth; c.height = window.innerHeight;
+    if (!fullMap.scale) fullMap.scale = Math.min(c.width, c.height) / WORLD * 0.96;
+    fullMap.cx = car.x; fullMap.cz = car.z;
+    drawFullMap();
+  }
+  function closeFullMap() {
+    fullMap.open = false;
+    $('fullMap').style.display = 'none';
+  }
+  function fullMapToWorld(px, py) {
+    var c = $('fullMapCanvas');
+    return {
+      x: fullMap.cx + (px - c.width / 2) / fullMap.scale,
+      z: fullMap.cz + (py - c.height / 2) / fullMap.scale
+    };
+  }
+  function drawFullMap() {
+    if (!fullMap.open) return;
+    var c = $('fullMapCanvas'), ctx = c.getContext('2d');
+    ctx.fillStyle = '#10131c'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.save();
+    ctx.translate(c.width / 2, c.height / 2);
+    ctx.scale(fullMap.scale, fullMap.scale);
+    ctx.translate(-fullMap.cx, -fullMap.cz);
+    ctx.drawImage(mapThumb, -WORLD / 2, -WORLD / 2, WORLD, WORLD);
+    if (route && route.length > 1) {
+      ctx.beginPath();
+      route.forEach(function (p, i) { i === 0 ? ctx.moveTo(p.x, p.z) : ctx.lineTo(p.x, p.z); });
+      ctx.strokeStyle = '#a855f7'; ctx.lineWidth = 7 / fullMap.scale; ctx.lineJoin = 'round'; ctx.stroke();
+      ctx.strokeStyle = '#e9d5ff'; ctx.lineWidth = 2.5 / fullMap.scale; ctx.stroke();
+    }
+    ctx.restore();
+    function marker(wx, wz, draw) {
+      draw(c.width / 2 + (wx - fullMap.cx) * fullMap.scale,
+           c.height / 2 + (wz - fullMap.cz) * fullMap.scale);
+    }
+    if (waypoint) marker(waypoint.x, waypoint.z, function (x, y) {
+      ctx.beginPath(); ctx.arc(x, y, 13, 0, Math.PI * 2);
+      ctx.fillStyle = '#a855f7'; ctx.fill();
+      ctx.lineWidth = 4; ctx.strokeStyle = '#fff'; ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 17px system-ui'; ctx.textAlign = 'center';
+      ctx.fillText('📍', x, y - 18);
+    });
+    marker(car.x, car.z, function (x, y) {
+      ctx.save(); ctx.translate(x, y); ctx.rotate(car.heading);
+      ctx.beginPath();
+      ctx.moveTo(0, -16); ctx.lineTo(-11, 13); ctx.lineTo(0, 7); ctx.lineTo(11, 13);
+      ctx.closePath(); ctx.fillStyle = '#fff'; ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = '#6d28d9'; ctx.stroke();
+      ctx.restore();
+    });
+    var dEl = $('fullMapDist');
+    if (dEl) dEl.textContent = waypoint
+      ? 'المسافة · Distance: ' + (routeLength() >= 1000
+          ? (routeLength() / 1000).toFixed(2) + ' km' : Math.round(routeLength()) + ' m')
+      : 'اضغط على الخريطة لتحديد وجهة · Tap the map to set a destination';
+  }
+
+  // ---------- input: pedals, steering, gears, buttons, keyboard ----------
+  function bindPedal(id, key, springBack) {
+    var el = $(id), track = el.querySelector('.track'), active = null;
+    function setFromEvent(e) {
+      var r = track.getBoundingClientRect();
+      inputTarget[key] = clamp(1 - (e.clientY - r.top) / r.height, 0, 1);
+    }
+    track.addEventListener('pointerdown', function (e) {
+      initAudio(); active = e.pointerId;
+      track.setPointerCapture(e.pointerId); setFromEvent(e); e.preventDefault();
+    });
+    track.addEventListener('pointermove', function (e) {
+      if (active === e.pointerId) setFromEvent(e);
+    });
+    function release(e) {
+      if (active !== e.pointerId) return;
+      active = null;
+      if (springBack) inputTarget[key] = 0;
+    }
+    track.addEventListener('pointerup', release);
+    track.addEventListener('pointercancel', release);
+  }
+  bindPedal('pedalClutch', 'clutch', false);   // clutch stays where you leave it
+  bindPedal('pedalBrake', 'brake', true);
+  bindPedal('pedalGas', 'throttle', true);
+
+  var wheelEl = $('wheel'), wheelDrag = null;
+  wheelEl.addEventListener('pointerdown', function (e) {
+    initAudio();
+    wheelDrag = { id: e.pointerId, x: e.clientX, steer: car.steerInput };
+    wheelEl.setPointerCapture(e.pointerId); e.preventDefault();
+  });
+  wheelEl.addEventListener('pointermove', function (e) {
+    if (wheelDrag && wheelDrag.id === e.pointerId)
+      car.steerInput = clamp(wheelDrag.steer + (e.clientX - wheelDrag.x) / 95, -1, 1);
+  });
+  function wheelRelease(e) { if (wheelDrag && wheelDrag.id === e.pointerId) wheelDrag = null; }
+  wheelEl.addEventListener('pointerup', wheelRelease);
+  wheelEl.addEventListener('pointercancel', wheelRelease);
+  [['steerL', -1], ['steerR', 1]].forEach(function (pair) {
+    var el = $(pair[0]);
+    el.addEventListener('pointerdown', function (e) { initAudio(); car.steerInput = pair[1]; e.preventDefault(); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
+      el.addEventListener(ev, function () { if (!wheelDrag) car.steerInput = 0; });
+    });
+  });
+
+  function trySelectGear(g) {
+    initAudio();
+    var before = drive.gear;
+    drive.selectGear(g, Math.max(input.clutch, inputTarget.clutch));
+    if (drive.gear !== before) updateGearUI();
+  }
+  document.querySelectorAll('.gbtn').forEach(function (b) {
+    b.addEventListener('click', function () { trySelectGear(parseInt(b.dataset.gear, 10)); });
+  });
+
+  function toggleEngine() {
+    initAudio();
+    if (drive.engineOn) { drive.stopEngine(); toast('طفيت المحرك', 'Engine off'); }
+    else {
+      drive.clutchPedal = Math.max(input.clutch, inputTarget.clutch);
+      if (drive.startEngine()) toast('المحرك اشتغل 🔑', 'Engine started', 'good');
+      else toast('ادعس الكلتش أو حط N لتشغيل المحرك', 'Press the clutch or select N to start', 'bad');
+    }
+    $('startBtn').classList.toggle('on', drive.engineOn);
+  }
+  $('startBtn').addEventListener('click', toggleEngine);
+  $('handBtn').addEventListener('click', function () {
+    initAudio(); input.handbrake = !input.handbrake; updateHandbrakeBtn();
+  });
+  $('camBtn').addEventListener('click', function () { cameraMode = (cameraMode + 1) % 2; });
+  $('resetBtn').addEventListener('click', function () {
+    resetCar(); lessonStep = 0; updatePrompt(); toast('رجعنا لنقطة البداية', 'Back to the start');
+  });
+  $('modeBtn').addEventListener('click', function () {
+    lessonMode = !lessonMode;
+    $('modeBtn').innerHTML = lessonMode ? 'حرّ<br><small>Free</small>' : 'دروس<br><small>Lessons</small>';
+    updatePrompt();
+  });
+  $('minimapWrap').addEventListener('click', function () { initAudio(); openFullMap(); });
+  $('fullMapClose').addEventListener('click', closeFullMap);
+  $('fullMapClear').addEventListener('click', function () { clearWaypoint(false); drawFullMap(); });
+  $('fullMapZoomIn').addEventListener('click', function () { fullMap.scale *= 1.35; drawFullMap(); });
+  $('fullMapZoomOut').addEventListener('click', function () { fullMap.scale /= 1.35; drawFullMap(); });
+  (function bindFullMap() {
+    var c = $('fullMapCanvas'), pointers = {}, downAt = 0, downPos = null, moved = false, pinchDist = 0;
+    c.addEventListener('pointerdown', function (e) {
+      pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+      downAt = performance.now(); downPos = { x: e.clientX, y: e.clientY }; moved = false;
+      c.setPointerCapture(e.pointerId);
+      var ids = Object.keys(pointers);
+      if (ids.length === 2) {
+        var a = pointers[ids[0]], b = pointers[ids[1]];
+        pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+      }
+    });
+    c.addEventListener('pointermove', function (e) {
+      if (!pointers[e.pointerId]) return;
+      var prev = pointers[e.pointerId];
+      pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+      var ids = Object.keys(pointers);
+      if (ids.length === 2) {
+        var a = pointers[ids[0]], b = pointers[ids[1]];
+        var d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (pinchDist > 0) fullMap.scale = clamp(fullMap.scale * d / pinchDist, 0.08, 6);
+        pinchDist = d; moved = true;
+      } else {
+        var dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+        if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 9) moved = true;
+        if (moved) { fullMap.cx -= dx / fullMap.scale; fullMap.cz -= dy / fullMap.scale; }
+      }
+      drawFullMap();
+    });
+    function up(e) {
+      var wasTap = !moved && performance.now() - downAt < 450 && Object.keys(pointers).length === 1;
+      delete pointers[e.pointerId];
+      if (wasTap) {
+        var w = fullMapToWorld(e.clientX, e.clientY);
+        setWaypoint(w.x, w.z);
+        toast('تم تحديد الوجهة 📍', 'Destination set — follow the violet route', 'good');
+        drawFullMap();
+      }
+    }
+    c.addEventListener('pointerup', up);
+    c.addEventListener('pointercancel', function (e) { delete pointers[e.pointerId]; });
+    c.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      fullMap.scale = clamp(fullMap.scale * (e.deltaY < 0 ? 1.15 : 0.87), 0.08, 6);
+      drawFullMap();
+    }, { passive: false });
+  })();
+
+  window.addEventListener('keydown', function (e) {
+    keys[e.code] = true; initAudio();
+    if (e.code === 'Space') { e.preventDefault(); input.handbrake = !input.handbrake; updateHandbrakeBtn(); }
+    if (e.code === 'Enter') toggleEngine();
+    if (e.code === 'KeyV') cameraMode = (cameraMode + 1) % 2;
+    if (e.code === 'KeyM') fullMap.open ? closeFullMap() : openFullMap();
+    if (e.code === 'Escape' || e.code === 'KeyP') togglePause();
+    if (e.code.startsWith('Digit')) {
+      var n = parseInt(e.code.slice(5), 10);
+      if (n >= 0 && n <= 5) trySelectGear(n);
+    }
+    if (e.code === 'KeyR') trySelectGear(-1);
+    if (e.code === 'KeyN') trySelectGear(0);
+  });
+  window.addEventListener('keyup', function (e) { keys[e.code] = false; });
+  function pollKeyboard(dt) {
+    if (keys.KeyW || keys.ArrowUp) inputTarget.throttle = clamp(inputTarget.throttle + dt * 2.4, 0, 1);
+    else if (!keys.KeyW) inputTarget.throttle = clamp(inputTarget.throttle - dt * 3.2, 0, 1);
+    if (keys.KeyS || keys.ArrowDown) inputTarget.brake = clamp(inputTarget.brake + dt * 3, 0, 1);
+    else inputTarget.brake = clamp(inputTarget.brake - dt * 4, 0, 1);
+    if (keys.ShiftLeft || keys.ShiftRight || keys.KeyC) inputTarget.clutch = clamp(inputTarget.clutch + dt * 2.6, 0, 1);
+    else if (keys.KeyX) inputTarget.clutch = clamp(inputTarget.clutch - dt * 1.6, 0, 1);
+    if (keys.KeyA || keys.ArrowLeft) car.steerInput = clamp(car.steerInput - dt * 2.6, -1, 1);
+    else if (keys.KeyD || keys.ArrowRight) car.steerInput = clamp(car.steerInput + dt * 2.6, -1, 1);
+    else if (!wheelDrag) car.steerInput *= Math.pow(0.02, dt); // self-centre
+  }
+
+  // ---------- physics step (fixed timestep) ----------
+  var toastCooldown = 0;
+  function physicsStep(dt) {
+    pollKeyboard(dt);
+    // Filtered analogue inputs: smooth, but clutch stays precise.
+    function approach(cur, target, rate) {
+      var d = target - cur, maxStep = rate * dt;
+      return cur + clamp(d, -maxStep, maxStep);
+    }
+    input.throttle = approach(input.throttle, inputTarget.throttle, 6.5);
+    input.brake = approach(input.brake, inputTarget.brake, 9);
+    input.clutch = approach(input.clutch, inputTarget.clutch, 13);
+
+    car.prevX = car.x; car.prevZ = car.z; car.prevHeading = car.heading;
+    var fwd = forwardVec(car.heading), right = rightVec(car.heading);
+    var grad = groundGradient(car.x, car.z);
+    var slopeF = grad.x * fwd.x + grad.z * fwd.z;
+    var slopeAccel = clamp(9.81 * slopeF / Math.sqrt(1 + grad.x * grad.x + grad.z * grad.z), -3.6, 3.6);
+
+    var prevSpeed = drive.speed;
+    drive.step(dt, {
+      throttle: input.throttle, brake: input.brake, clutch: input.clutch,
+      handbrake: input.handbrake, slopeAccel: slopeAccel
+    });
+    car.longAccel = lerp(car.longAccel, (drive.speed - prevSpeed) / dt, 0.12);
+
+    // Events: stall / grind / judder.
+    toastCooldown -= dt;
+    while (drive.events.length) {
+      var ev = drive.events.shift();
+      if (ev === 'grind') {
+        grindSound();
+        if (toastCooldown <= 0) { toast('⚙️ ادعس الكلتش قبل تبديل الغيار!', 'Press the clutch before changing gear!', 'bad'); toastCooldown = 2; }
+      } else if (ev === 'stall') {
+        $('startBtn').classList.remove('on');
+        toast('طفي المحرك! 😬 ادعس كلتش وشغّل من جديد', 'Stalled! Clutch down and restart', 'bad');
+      } else if (ev === 'judder' && toastCooldown <= 0) {
+        toast('السيارة عم ترجف — غيار عالي على سرعة واطية', 'Juddering — gear too high for this speed', 'bad');
+        toastCooldown = 3;
+      }
+    }
+
+    // Steering: speed-sensitive lock, gradual turn-in, grip-limited yaw.
+    var speed = drive.speed;
+    var maxSteer = clamp(0.58 / (1 + Math.abs(speed) * 0.055), 0.11, 0.58);
+    var steerTarget = clamp(car.steerInput * settings.steerSens, -1, 1) * maxSteer;
+    car.steer = approach(car.steer, steerTarget, 3.8);
+    var desiredYaw = speed / 2.55 * Math.tan(car.steer);
+    var maxYaw = 8.8 / Math.max(Math.abs(speed), 1.2); // tyre grip limit -> understeer
+    desiredYaw = clamp(desiredYaw, -maxYaw, maxYaw);
+    car.yawRate = lerp(car.yawRate, desiredYaw, 1 - Math.exp(-dt * 7));
+    car.heading += car.yawRate * dt;
+    fwd = forwardVec(car.heading); right = rightVec(car.heading);
+    car.x += fwd.x * speed * dt;
+    car.z += fwd.z * speed * dt;
+
+    // Boundary: invisible wall at the tile edge.
+    var lim = WORLD / 2 - 18;
+    if (Math.abs(car.x) > lim || Math.abs(car.z) > lim) {
+      car.x = clamp(car.x, -lim, lim); car.z = clamp(car.z, -lim, lim);
+      drive.speed *= 0.45;
+      if (toastCooldown <= 0) { toast('وصلت لحد المدينة — ارجع للداخل', 'Edge of the city — turn back', 'bad'); toastCooldown = 3; }
+    }
+
+    // Suspension: sample ground at the four wheels, spring the body.
+    var wheelLocal = [[0.81, 1.29], [-0.83, 1.29], [0.82, -1.25], [-0.84, -1.25]]; // [left+, forward+]
+    var wh = wheelLocal.map(function (w) {
+      var wx = car.x - right.x * w[0] + fwd.x * w[1];
+      var wz = car.z - right.z * w[0] + fwd.z * w[1];
+      return groundHeight(wx, wz);
+    });
+    var groundY = (wh[0] + wh[1] + wh[2] + wh[3]) / 4;
+    if (car.y > groundY + 0.32 && car.vy <= 0.5) {
+      car.vy -= 9.81 * dt;               // airborne over a crest
+      car.y += car.vy * dt;
+      if (car.y < groundY) car.y = groundY; // landing -> spring compresses next steps
+    } else {
+      var springAccel = (groundY - car.y) * 58 - car.vy * 10.5;
+      car.vy += springAccel * dt;
+      car.y += car.vy * dt;
+      if (car.y < groundY - 0.2) { car.y = groundY - 0.2; car.vy = Math.max(car.vy, 0); }
+    }
+    var frontH = (wh[0] + wh[1]) / 2, rearH = (wh[2] + wh[3]) / 2;
+    var leftH = (wh[0] + wh[2]) / 2, rightH = (wh[1] + wh[3]) / 2;
+    var latAccel = speed * car.yawRate;
+    var pitchTarget = -Math.atan2(frontH - rearH, 2.54) - clamp(car.longAccel, -6, 6) * 0.011;
+    var rollTarget = Math.atan2(leftH - rightH, 1.64) - clamp(latAccel, -9, 9) * 0.012;
+    car.pitchVel += ((pitchTarget - car.pitch) * 34 - car.pitchVel * 9.5) * dt;
+    car.pitch += car.pitchVel * dt;
+    car.rollVel += ((rollTarget - car.roll) * 34 - car.rollVel * 9.5) * dt;
+    car.roll += car.rollVel * dt;
+
+    car.wheelSpin += speed / 0.33 * dt;
+
+    // Route refresh + arrival.
+    if (waypoint) {
+      routeTimer -= dt;
+      if (routeTimer <= 0 && routeOrigin &&
+          Math.hypot(car.x - routeOrigin.x, car.z - routeOrigin.z) > 55) {
+        route = computeRoute(car.x, car.z, waypoint.x, waypoint.z);
+        routeOrigin = { x: car.x, z: car.z };
+        routeTimer = 4;
+        updateDistanceLabel();
+      }
+      if (Math.hypot(waypoint.x - car.x, waypoint.z - car.z) < 18) clearWaypoint(true);
+    }
+    updateLessons(dt, slopeAccel);
+  }
+
+  // ---------- HUD ----------
+  var tach = $('tach'), tachCtx = tach.getContext('2d');
+  function drawTach() {
+    var ctx = tachCtx, W = tach.width, H = tach.height;
+    ctx.clearRect(0, 0, W, H);
+    var cx = W / 2, cy = H * 0.86, R = W * 0.42;
+    var start = Math.PI * 0.92, sweep = Math.PI * 1.16;
+    function angle(rpm) { return start + sweep * clamp(rpm / 8000, 0, 1); }
+    ctx.lineWidth = 15; ctx.strokeStyle = '#2a1b4a';
+    ctx.beginPath(); ctx.arc(cx, cy, R, start, start + sweep); ctx.stroke();
+    ctx.strokeStyle = '#e5484d';
+    ctx.beginPath(); ctx.arc(cx, cy, R, angle(7000), angle(8000)); ctx.stroke();
+    ctx.strokeStyle = '#8b5cf6';
+    ctx.beginPath(); ctx.arc(cx, cy, R, start, angle(Math.max(drive.rpm, 0))); ctx.stroke();
+    ctx.fillStyle = '#c4b5fd'; ctx.font = 'bold 21px system-ui'; ctx.textAlign = 'center';
+    for (var k = 0; k <= 8; k++) {
+      var a = angle(k * 1000);
+      ctx.fillText(String(k), cx + Math.cos(a) * (R - 30), cy + Math.sin(a) * (R - 30) + 7);
+    }
+    var na = angle(Math.max(drive.rpm, 0));
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(na) * (R - 14), cy + Math.sin(na) * (R - 14)); ctx.stroke();
+    ctx.fillStyle = '#8b5cf6';
+    ctx.beginPath(); ctx.arc(cx, cy, 11, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#9a8fb8'; ctx.font = 'bold 16px system-ui';
+    ctx.fillText('rpm ×1000', cx, cy - 26);
+  }
+  function setPedalVisual(id, value) {
+    var el = $(id);
+    el.querySelector('.fill').style.height = (value * 100) + '%';
+    el.querySelector('.pad').style.bottom = 'calc(6px + ' + (value * 62) + '%)';
+  }
+  var distTick = 0;
+  function updateHUD(dt) {
+    drawTach();
+    var mph = Math.abs(drive.speed) * 2.23694, kmh = Math.abs(drive.speed) * 3.6;
+    $('speedMph').textContent = String(Math.round(mph));
+    $('speedKmh').textContent = Math.round(kmh) + ' km/h';
+    $('clutchFill').style.width = (input.clutch * 100) + '%';
+    setPedalVisual('pedalClutch', inputTarget.clutch);
+    setPedalVisual('pedalBrake', inputTarget.brake);
+    setPedalVisual('pedalGas', inputTarget.throttle);
+    wheelEl.style.transform = 'rotate(' + (car.steerInput * 115) + 'deg)';
+    drawMinimap();
+    if (fullMap.open) drawFullMap();
+    distTick -= dt;
+    if (waypoint && distTick <= 0) { updateDistanceLabel(); distTick = 0.5; }
+  }
+
+  // ---------- render loop: fixed-step physics + interpolation ----------
+  var FIXED = 1 / 120, accumulator = 0, lastTime = performance.now();
+  function angleLerp(a, b, t) {
+    var d = (b - a) % (Math.PI * 2);
+    if (d > Math.PI) d -= Math.PI * 2;
+    if (d < -Math.PI) d += Math.PI * 2;
+    return a + d * t;
+  }
+  function frame(now) {
+    requestAnimationFrame(frame);
+    var dt = Math.min((now - lastTime) / 1000, 0.1);
+    lastTime = now;
+    if (uiState === 'menu') {
+      // Slow orbit of the car/city behind the main menu.
+      var ang = now * 0.00007;
+      carGroup.position.set(car.x, car.y, car.z);
+      carGroup.rotation.order = 'YXZ';
+      carGroup.rotation.y = Math.PI - car.heading;
+      camera.position.set(car.x + Math.sin(ang) * 15, car.y + 5.2, car.z + Math.cos(ang) * 15);
+      camera.lookAt(car.x, car.y + 1, car.z);
+      if (camera.fov !== 55) { camera.fov = 55; camera.updateProjectionMatrix(); }
+      sun.position.set(car.x + 140, car.y + 210, car.z + 80);
+      sun.target.position.set(car.x, car.y, car.z);
+      menuParticles.position.set(car.x, car.y, car.z);
+      menuParticles.rotation.y = now * 0.000045;
+      menuParticles.material.opacity = 0.68 + Math.sin(now * 0.0016) * 0.2;
+      clouds.children.forEach(function (c, i) {
+        c.position.x += dt * (2.2 + (i % 5) * 0.5);
+        if (c.position.x > 1500) c.position.x = -1500;
+      });
+      renderer.render(scene, camera);
+      return;
+    }
+    if (uiState === 'pause' || uiState === 'settings') {
+      renderer.render(scene, camera);
+      return;
+    }
+    accumulator += dt;
+    var steps = 0;
+    while (accumulator >= FIXED && steps < 14) {
+      physicsStep(FIXED);
+      accumulator -= FIXED;
+      steps++;
+    }
+    if (steps === 14) accumulator = 0;
+    var alpha = clamp(accumulator / FIXED, 0, 1);
+
+    var ix = lerp(car.prevX, car.x, alpha);
+    var iz = lerp(car.prevZ, car.z, alpha);
+    var ih = angleLerp(car.prevHeading, car.heading, alpha);
+    var fwd = forwardVec(ih);
+    carGroup.position.set(ix, car.y, iz);
+    carGroup.rotation.order = 'YXZ';
+    carGroup.rotation.y = Math.PI - ih;
+    bodyGroup.rotation.x = car.pitch;
+    bodyGroup.rotation.z = car.roll;
+    ['FL', 'FR'].forEach(function (n) {
+      if (wheelPivots[n]) wheelPivots[n].steer.rotation.y = -car.steer;
+    });
+    Object.keys(wheelPivots).forEach(function (n) {
+      wheelPivots[n].spin.rotation.x = car.wheelSpin;
+    });
+
+    // Smooth chase camera with lag + speed FOV; bonnet view alternative.
+    var speedAbs = Math.abs(drive.speed);
+    var desired;
+    if (cameraMode === 0) {
+      desired = new THREE.Vector3(
+        ix - fwd.x * (8.6 + speedAbs * 0.09) * settings.camDist,
+        car.y + 3.4 + speedAbs * 0.02,
+        iz - fwd.z * (8.6 + speedAbs * 0.09) * settings.camDist);
+      camPos.lerp(desired, 1 - Math.exp(-dt * 4.2));
+      var groundCam = groundHeight(camPos.x, camPos.z) + 1.1;
+      if (camPos.y < groundCam) camPos.y = groundCam;
+      camera.position.copy(camPos);
+      camera.lookAt(ix + fwd.x * 5, car.y + 1.1, iz + fwd.z * 5);
+    } else {
+      desired = new THREE.Vector3(ix + fwd.x * 0.3, car.y + 1.18, iz + fwd.z * 0.3);
+      camPos.lerp(desired, 1 - Math.exp(-dt * 18));
+      camera.position.copy(camPos);
+      camera.lookAt(ix + fwd.x * 30, car.y + 0.9, iz + fwd.z * 30);
+    }
+    var targetFov = 62 + clamp(speedAbs / 55, 0, 1) * 13;
+    camFov = lerp(camFov, targetFov, 1 - Math.exp(-dt * 2.5));
+    if (Math.abs(camera.fov - camFov) > 0.05) {
+      camera.fov = camFov;
+      camera.updateProjectionMatrix();
+    }
+
+    sun.position.set(ix + 140, car.y + 210, iz + 80);
+    sun.target.position.set(ix, car.y, iz);
+    clouds.children.forEach(function (c, i) {
+      c.position.x += dt * (2.2 + (i % 5) * 0.5);
+      if (c.position.x > 1500) c.position.x = -1500;
+    });
+    if (beamRing.visible) {
+      var s = 1 + Math.sin(now * 0.004) * 0.16;
+      beamRing.scale.set(s, s, 1);
+    }
+    updateAudio();
+    updateHUD(dt);
+    renderer.render(scene, camera);
+  }
+
+  window.addEventListener('resize', function () {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    if (fullMap.open) {
+      var c = $('fullMapCanvas');
+      c.width = window.innerWidth; c.height = window.innerHeight;
+      drawFullMap();
+    }
+  });
+
+
+  // ---------- menu / pause / settings wiring ----------
+  function togglePause() {
+    if (uiState === 'playing') { uiState = 'pause'; showOverlay('pauseMenu'); }
+    else if (uiState === 'pause') { uiState = 'playing'; showOverlay(null); }
+  }
+  $('menuStart').addEventListener('click', function () { startDriving(false); });
+  $('menuLessons').addEventListener('click', function () { startDriving(true); });
+  $('menuSettings').addEventListener('click', function () { openSettings('menu'); });
+  $('pauseBtn').addEventListener('click', function () { initAudio(); togglePause(); });
+  $('pauseResume').addEventListener('click', togglePause);
+  $('pauseRestart').addEventListener('click', function () {
+    resetCar(); lessonStep = 0; updatePrompt();
+    uiState = 'playing'; showOverlay(null);
+  });
+  $('pauseSettings').addEventListener('click', function () { openSettings('pause'); });
+  $('pauseHome').addEventListener('click', function () {
+    uiState = 'menu'; showOverlay('mainMenu'); setMenuLighting(true);
+  });
+  $('settingsBack').addEventListener('click', function () {
+    uiState = settingsReturn;
+    showOverlay(settingsReturn === 'menu' ? 'mainMenu'
+      : settingsReturn === 'pause' ? 'pauseMenu' : null);
+  });
+  document.querySelectorAll('#qualitySeg button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      settings.quality = b.dataset.q;
+      saveSettings(); applyQuality(); syncSettingsUI();
+    });
+  });
+  document.querySelectorAll('#langSeg button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      settings.lang = b.dataset.lang;
+      saveSettings(); applyLanguage(); applyQuality(); syncSettingsUI();
+    });
+  });
+  $('volRange').addEventListener('input', function (e) {
+    settings.volume = e.target.value / 100; saveSettings(); syncSettingsUI();
+  });
+  $('steerRange').addEventListener('input', function (e) {
+    settings.steerSens = e.target.value / 100; saveSettings(); syncSettingsUI();
+  });
+  $('camRange').addEventListener('input', function (e) {
+    settings.camDist = e.target.value / 100; saveSettings(); syncSettingsUI();
+  });
+
+  setMenuLighting(true);
+  applyQuality();
+  applyLanguage();
+  syncSettingsUI();
+  resetCar();
+  updatePrompt();
+  updateGearUI();
+  camPos.set(car.x, car.y + 3.6, car.z + 9.5);
+  requestAnimationFrame(frame);
+})();
