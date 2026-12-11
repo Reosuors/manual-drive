@@ -1,2 +1,61 @@
-# manual-drive
-Manual Drive — realistic manual-transmission driving trainer in Oldham (Three.js + Capacitor)
+# Manual Drive — قيادة مانيوال
+
+Learn to drive a **manual** car, free-roaming a high-detail 3D relief of
+**Oldham** (from Ahmad's TerraPrinter STL) in his Koenigsegg Agera model
+(Three.js + Capacitor → Android APK). Fully offline; bilingual Arabic/English UI.
+
+## The game
+- **Main menu** over a dusk orbit of the car/city: Start Driving, Lessons,
+  Settings. Pause menu in-game (resume / restart / settings / main menu).
+- **Settings**: graphics quality presets (Low/Medium/High/Ultra — pixel
+  ratio, shadows, fog/draw distance, clouds), engine volume, steering
+  sensitivity, camera distance, Arabic/English language. Persisted in
+  localStorage. Default High.
+- **Realistic manual drivetrain**: analogue clutch with a marked bite point,
+  H-pattern gear stick (1-5, R, N), gear-grind refusal without the clutch,
+  stalling (dumped clutch, stopping in gear, lugging), hill rollback,
+  engine braking, rev limiter, tachometer + mph speedometer.
+- **Smooth, weighty motion**: 120 Hz fixed-timestep physics with render
+  interpolation, suspension springs with weight transfer (pitch/roll),
+  four-wheel terrain sampling, speed-sensitive steering with grip-limited
+  understeer, filtered analogue inputs, lagged chase camera with speed FOV.
+- **Whole-city free-roam**: the full 200×200 Oldham relief tile scaled to
+  2 km × 2 km, ~816k-triangle heightfield mesh sampled from the original
+  564k-triangle STL; the same heightmap drives ground physics.
+- **GTA-style map**: rotating minimap with route line; tap it for the full
+  city map, tap anywhere to set a waypoint. A* routing over the heightmap
+  prefers flat ground; violet route on both maps, distance readout,
+  arrival detection, light beam at the destination.
+- **Guided lessons** in free-roam: start, clutch, 1st, bite point, move
+  off, shift 2nd/3rd, smooth stop, hill start, reverse.
+- Synthesised engine sound following RPM; gear-grind noise. No audio files.
+
+## Controls
+Touch: drag pedals (clutch left, brake, gas — clutch stays where left),
+drag steering wheel or hold arrows, tap gear stick, START and HANDBRAKE
+buttons, tap minimap for the full map.
+Keyboard: W/S gas & brake, Shift (hold) / X (release) clutch, A/D steering,
+1-5 / R / N gears, Enter start engine, Space handbrake, V camera,
+M map, Esc/P pause.
+
+## Models
+`tools/convert_models.py` converts Ahmad's files into `www/js/model-data.js`:
+- Koenigsegg OBJ → compact quantised geometry (34,550 verts, 42,888 tris,
+  separate steering/spinning wheels, violet/black materials assigned;
+  no textures or vertex colours in the source).
+- Oldham STL (564,360 tris) → 640×640 heightfield (max-height sampled,
+  pinholes filled, relief normalised), ~816k tris when meshed; also the
+  physics heightmap and minimap source. Flat central spawn auto-selected.
+
+## Test locally
+```sh
+cd www && python3 -m http.server 8000
+node tests/drivetrain.test.js   # drivetrain unit checks
+```
+
+## APK build
+Text-only repo: CI generates the Android project (`npx cap add android`,
+app id `com.reosuors.manualdrive`), injects icon/splash from `assets/*.b64`,
+builds with the runner-preinstalled Android SDK, and publishes
+`app-debug.apk` as the `v1.0.0` GitHub release. Push to `main` or run the
+"Android APK" workflow manually.

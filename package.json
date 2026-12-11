@@ -1,0 +1,15 @@
+{
+  "name": "manual-drive-apk",
+  "version": "1.0.0",
+  "description": "Manual Drive — learn manual driving free-roaming Oldham (Three.js + Capacitor)",
+  "main": "index.js",
+  "scripts": { "test": "node tests/drivetrain.test.js" },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@capacitor/android": "^6.2.4",
+    "@capacitor/cli": "^6.2.4",
+    "@capacitor/core": "^6.2.4"
+  }
+}
