@@ -1,4 +1,4 @@
-/* Manual Drive — learn manual driving free-roaming the Oldham relief.
+/* Manual Drive — learn manual driving free-roaming Oldham and Castelia City.
    Three.js scene + Drivetrain physics. Fixed-timestep simulation (120 Hz)
    with render interpolation, suspension springs, weight transfer and
    speed-sensitive steering for smooth, weighty, realistic motion. */
@@ -86,8 +86,25 @@
     return (lerp(lerp(h00, h10, fx), lerp(h01, h11, fx), fy) / 65535) * RELIEF;
   }
   // World x,z in metres, tile centred on origin. Grid gy maps to +z.
-  function groundHeight(x, z) {
+  function oldhamGroundHeight(x, z) {
     return gridHeight((x / WORLD + 0.5) * (GRID - 1), (z / WORLD + 0.5) * (GRID - 1));
+  }
+  // The active city (Oldham relief or Castelia). Everything city-specific —
+  // ground height, extent, spawn, map thumbnail, routing grid, collision —
+  // goes through this object so more cities can slot in later.
+  var city = null;
+  var cities = {};
+  var CITY_DEFS = [
+    { id: 'oldham', icon: '🏙️', nameAr: 'أولدهام', nameEn: 'Oldham',
+      descAr: 'مدينتك الحقيقية — تضاريس أولدهام كاملة', descEn: 'Your real city — the full Oldham relief' },
+    { id: 'castelia', icon: '🌆', nameAr: 'كاستيليا', nameEn: 'Castelia City',
+      descAr: 'ناطحات سحاب وجسر وتمثال الحرية', descEn: 'Skyscrapers, a bridge and the Statue of Liberty' }
+  ];
+  function groundHeight(x, z) {
+    return city ? city.groundHeight(x, z) : oldhamGroundHeight(x, z);
+  }
+  function cityName() {
+    return city ? (settings.lang === 'ar' ? city.nameAr : city.nameEn) : '';
   }
   function groundGradient(x, z) {
     var e = 4; // sample over 8 m for a smoothed slope
@@ -120,6 +137,9 @@
   sun.shadow.camera.top = 70; sun.shadow.camera.bottom = -70;
   sun.shadow.camera.far = 400;
   scene.add(sun); scene.add(sun.target);
+
+  var oldhamGroup = new THREE.Group();
+  scene.add(oldhamGroup);
 
   // ---------- terrain mesh (high detail heightfield) ----------
   (function buildTerrain() {
@@ -163,7 +183,7 @@
       vertexColors: true, roughness: 0.96, metalness: 0.0
     }));
     mesh.receiveShadow = true;
-    scene.add(mesh);
+    oldhamGroup.add(mesh);
   })();
 
   // Clouds: soft flattened spheres drifting slowly.
@@ -200,7 +220,7 @@
       }
     }
     inst.count = n;
-    scene.add(inst);
+    oldhamGroup.add(inst);
   })();
 
   // ---------- car ----------
@@ -333,7 +353,24 @@
     scene.fog.near = q.fogNear; scene.fog.far = q.fogFar;
     camera.far = q.far; camera.updateProjectionMatrix();
     clouds.visible = q.clouds;
-    scene.traverse(function (o) { if (o.material) o.material.needsUpdate = true; });
+    var aniso = Math.min(renderer.capabilities.getMaxAnisotropy(),
+      { low: 1, medium: 4, high: 8, ultra: 16 }[settings.quality] || 8);
+    scene.traverse(function (o) {
+      if (o.material) {
+        o.material.needsUpdate = true;
+        if (o.material.map && o.material.map.anisotropy !== aniso) {
+          o.material.map.anisotropy = aniso;
+          o.material.map.needsUpdate = true;
+        }
+      }
+    });
+    if (cities.castelia) {
+      var cast = settings.quality === 'high' || settings.quality === 'ultra';
+      var receive = settings.quality !== 'low';
+      cities.castelia.group.traverse(function (o) {
+        if (o.isMesh) { o.castShadow = cast; o.receiveShadow = receive; }
+      });
+    }
     var hint = document.getElementById('qualityHint');
     if (hint) hint.textContent = settings.lang === 'ar' ? q.hintAr : q.hintEn;
   }
@@ -355,6 +392,13 @@
         '⌨️ PC: W/S gas &amp; brake, Shift clutch, A/D steer, 1-5/R/N gears';
     if (typeof updatePrompt === 'function') updatePrompt();
     if (typeof updateStartBtn === 'function') updateStartBtn();
+    if (typeof buildCityPicker === 'function' && document.getElementById('cityPick')) buildCityPicker();
+    if (city) {
+      var sub = document.getElementById('menuSub');
+      if (sub) sub.textContent = settings.lang === 'ar'
+        ? 'تعلّم السواقة المانيوال في ' + city.nameAr + ' 🏙️'
+        : 'Learn manual driving in ' + city.nameEn + ' 🏙️';
+    }
   }
   function syncSettingsUI() {
     document.querySelectorAll('#qualitySeg button').forEach(function (b) {
@@ -452,8 +496,9 @@
 
   function resetCar() {
     drive = new Drivetrain();
-    car.x = car.prevX = spawn.x; car.z = car.prevZ = spawn.z;
-    car.heading = car.prevHeading = 0;
+    var sp = city ? city.spawn : { x: spawn.x, z: spawn.z, heading: 0 };
+    car.x = car.prevX = sp.x; car.z = car.prevZ = sp.z;
+    car.heading = car.prevHeading = sp.heading || 0;
     car.y = groundHeight(car.x, car.z); car.vy = 0;
     car.pitch = car.roll = car.pitchVel = car.rollVel = 0;
     car.steer = car.steerInput = car.yawRate = 0;
@@ -471,11 +516,15 @@
       var ctx = new (window.AudioContext || window.webkitAudioContext)();
       var osc1 = ctx.createOscillator(); osc1.type = 'sawtooth';
       var osc2 = ctx.createOscillator(); osc2.type = 'square';
+      var osc3 = ctx.createOscillator(); osc3.type = 'triangle';   // sub thump
+      var subGain = ctx.createGain(); subGain.gain.value = 0.55;
       var filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 500;
       var gain = ctx.createGain(); gain.gain.value = 0;
-      osc1.connect(filter); osc2.connect(filter); filter.connect(gain); gain.connect(ctx.destination);
-      osc1.start(); osc2.start();
-      audio = { ctx: ctx, osc1: osc1, osc2: osc2, filter: filter, gain: gain };
+      osc1.connect(filter); osc2.connect(filter);
+      osc3.connect(subGain); subGain.connect(filter);
+      filter.connect(gain); gain.connect(ctx.destination);
+      osc1.start(); osc2.start(); osc3.start();
+      audio = { ctx: ctx, osc1: osc1, osc2: osc2, osc3: osc3, filter: filter, gain: gain };
     } catch (e) { audio = null; }
   }
   function grindSound() {
@@ -496,6 +545,7 @@
     var freq = 52 + rpm * 0.019;
     audio.osc1.frequency.setTargetAtTime(freq, t, 0.03);
     audio.osc2.frequency.setTargetAtTime(freq * 2.02, t, 0.03);
+    if (audio.osc3) audio.osc3.frequency.setTargetAtTime(freq * 0.5, t, 0.03);
     audio.filter.frequency.setTargetAtTime(380 + rpm * 0.16 + input.throttle * 500, t, 0.05);
     var target = (drive.engineOn ? 0.035 + input.throttle * 0.055 + rpm / 7000 * 0.03 : 0) * settings.volume;
     audio.gain.gain.setTargetAtTime(target, t, 0.06);
@@ -511,12 +561,32 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.className = 'panel'; }, 2600);
   }
+  function vibrate(pattern) {
+    try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) {}
+  }
+  function thudSound() {
+    if (!audio) return;
+    var ctx = audio.ctx, dur = 0.16;
+    var buffer = ctx.createBuffer(1, ctx.sampleRate * dur, ctx.sampleRate);
+    var data = buffer.getChannelData(0);
+    for (var i = 0; i < data.length; i++)
+      data[i] = Math.sin(i / ctx.sampleRate * Math.PI * 2 * 68) * (1 - i / data.length);
+    var src = ctx.createBufferSource(); src.buffer = buffer;
+    var g = ctx.createGain(); g.gain.value = 0.5 * settings.volume;
+    src.connect(g); g.connect(ctx.destination); src.start();
+  }
+  var GEAR_POS = { 1: [0, 0], 3: [1, 0], 5: [2, 0], 0: [1, 1], 2: [0, 2], 4: [1, 2], '-1': [2, 2] };
   function updateGearUI() {
     var label = drive.gear === 0 ? 'N' : (drive.gear === -1 ? 'R' : String(drive.gear));
     $('gearNow').textContent = label;
     document.querySelectorAll('.gbtn').forEach(function (b) {
       b.classList.toggle('on', parseInt(b.dataset.gear, 10) === drive.gear);
     });
+    var knob = $('gearKnob'), pos = GEAR_POS[drive.gear] || GEAR_POS[0];
+    if (knob) {
+      knob.style.left = ((pos[0] + 0.5) / 3 * 100) + '%';
+      knob.style.top = ((pos[1] + 0.5) / 3 * 100) + '%';
+    }
   }
   function updateHandbrakeBtn() { $('handBtn').classList.toggle('on', input.handbrake); }
   function updateStartBtn() {
@@ -555,13 +625,14 @@
         if (drive.gear !== -1) reverseStart = null;
         return reverseStart && Math.hypot(car.x - reverseStart.x, car.z - reverseStart.z) > 14;
       } },
-    { ar: 'أحسنت! 🎉 خلصت الدروس — تجوّل بحرية بأولدهام', en: 'Well done! Lessons complete — free-roam Oldham',
+    { ar: 'أحسنت! 🎉 خلصت الدروس — تجوّل بحرية بالمدينة', en: 'Well done! Lessons complete — free-roam the city',
       check: function () { return false; } }
   ];
   function updatePrompt() {
     if (!lessonMode) {
       $('promptStep').textContent = '';
-      $('promptAr').textContent = settings.lang === 'ar' ? 'قيادة حرة بأولدهام 🏙️' : 'Free driving in Oldham 🏙️';
+      $('promptAr').textContent = settings.lang === 'ar'
+        ? 'قيادة حرة في ' + cityName() + ' 🏙️' : 'Free driving in ' + cityName() + ' 🏙️';
       $('promptEn').textContent = settings.lang === 'ar'
         ? 'Free driving — tap the map to set a destination'
         : 'اضغط الخريطة لتحديد وجهة';
@@ -639,18 +710,29 @@
     for (var rgx = 0; rgx < RGRID; rgx++)
       routeHeights[rgy * RGRID + rgx] =
         gridHeight((rgx + 0.5) / RGRID * (GRID - 1), (rgy + 0.5) / RGRID * (GRID - 1));
+  cities.oldham = {
+    id: 'oldham', nameAr: 'أولدهام', nameEn: 'Oldham', group: oldhamGroup,
+    extentW: WORLD, extentD: WORLD, thumb: mapThumb,
+    spawn: { x: spawn.x, z: spawn.z, heading: 0 },
+    groundHeight: oldhamGroundHeight, collide: false, waterY: null,
+    route: { cols: RGRID, rows: RGRID, cellW: RCELL, cellD: RCELL,
+             heights: routeHeights, originX: -WORLD / 2, originZ: -WORLD / 2 }
+  };
+  city = cities.oldham;
   function cellOf(x, z) {
+    var r = city.route;
     return {
-      x: clamp(Math.floor((x / WORLD + 0.5) * RGRID), 0, RGRID - 1),
-      y: clamp(Math.floor((z / WORLD + 0.5) * RGRID), 0, RGRID - 1)
+      x: clamp(Math.floor((x - r.originX) / r.cellW), 0, r.cols - 1),
+      y: clamp(Math.floor((z - r.originZ) / r.cellD), 0, r.rows - 1)
     };
   }
   function computeRoute(fromX, fromZ, toX, toZ) {
+    var r = city.route, RC = r.cols, RR = r.rows;
     var start = cellOf(fromX, fromZ), goal = cellOf(toX, toZ);
-    var startI = start.y * RGRID + start.x, goalI = goal.y * RGRID + goal.x;
-    var gScore = new Float32Array(RGRID * RGRID).fill(Infinity);
-    var came = new Int32Array(RGRID * RGRID).fill(-1);
-    var closed = new Uint8Array(RGRID * RGRID);
+    var startI = start.y * RC + start.x, goalI = goal.y * RC + goal.x;
+    var gScore = new Float32Array(RC * RR).fill(Infinity);
+    var came = new Int32Array(RC * RR).fill(-1);
+    var closed = new Uint8Array(RC * RR);
     var heap = [], heapF = [];
     function push(i, f) {
       heap.push(i); heapF.push(f);
@@ -684,24 +766,29 @@
     push(startI, 0);
     var dirs = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
     var found = false, guard = 0;
-    while (heap.length && guard++ < 60000) {
+    while (heap.length && guard++ < 500000) {
       var cur = pop();
       if (cur === goalI) { found = true; break; }
       if (closed[cur]) continue;
       closed[cur] = 1;
-      var cx = cur % RGRID, cy = (cur / RGRID) | 0;
+      var cx = cur % RC, cy = (cur / RC) | 0;
       for (var d = 0; d < 8; d++) {
         var nx = cx + dirs[d][0], ny = cy + dirs[d][1];
-        if (nx < 0 || ny < 0 || nx >= RGRID || ny >= RGRID) continue;
-        var ni = ny * RGRID + nx;
+        if (nx < 0 || ny < 0 || nx >= RC || ny >= RR) continue;
+        var ni = ny * RC + nx;
         if (closed[ni]) continue;
-        var stepDist = RCELL * (d < 4 ? 1 : Math.SQRT2);
-        var slope = Math.abs(routeHeights[ni] - routeHeights[cur]) / stepDist;
+        var stepDist = Math.hypot(dirs[d][0] * r.cellW, dirs[d][1] * r.cellD);
+        var dh = r.heights[ni] - r.heights[cur];
+        var slope = Math.abs(dh) / stepDist;
         var cost = stepDist * (1 + Math.pow(slope * 5, 2)) * (slope > 1.1 ? 14 : 1);
+        // In a collision city, walls (building faces) are near-impassable
+        // and water is slow going, so routes follow streets and the bridge.
+        if (city.collide && Math.abs(dh) > 1.15) cost *= 250;
+        if (city.waterY !== null && r.heights[ni] < city.waterY) cost *= 6;
         var g = gScore[cur] + cost;
         if (g < gScore[ni]) {
           gScore[ni] = g; came[ni] = cur;
-          var hx = (nx - goal.x) * RCELL, hy = (ny - goal.y) * RCELL;
+          var hx = (nx - goal.x) * r.cellW, hy = (ny - goal.y) * r.cellD;
           push(ni, g + Math.hypot(hx, hy));
         }
       }
@@ -713,8 +800,8 @@
     var pts = [{ x: fromX, z: fromZ }];
     for (var i = 1; i < cells.length - 1; i += 2) {
       pts.push({
-        x: ((cells[i] % RGRID) + 0.5) / RGRID * WORLD - WORLD / 2,
-        z: (((cells[i] / RGRID) | 0) + 0.5) / RGRID * WORLD - WORLD / 2
+        x: r.originX + ((cells[i] % RC) + 0.5) * r.cellW,
+        z: r.originZ + (((cells[i] / RC) | 0) + 0.5) * r.cellD
       });
     }
     pts.push({ x: toX, z: toZ });
@@ -738,8 +825,8 @@
     return total;
   }
   function setWaypoint(x, z) {
-    waypoint = { x: clamp(x, -WORLD / 2 + 20, WORLD / 2 - 20),
-                 z: clamp(z, -WORLD / 2 + 20, WORLD / 2 - 20) };
+    waypoint = { x: clamp(x, -city.extentW / 2 + 20, city.extentW / 2 - 20),
+                 z: clamp(z, -city.extentD / 2 + 20, city.extentD / 2 - 20) };
     route = computeRoute(car.x, car.z, waypoint.x, waypoint.z);
     routeOrigin = { x: car.x, z: car.z };
     var gy = groundHeight(waypoint.x, waypoint.z);
@@ -752,7 +839,7 @@
     waypoint = null; route = null;
     beam.visible = beamRing.visible = false;
     updateDistanceLabel();
-    if (arrived) toast('وصلت! 🎉', 'You have arrived!', 'good');
+    if (arrived) { toast('وصلت! 🎉', 'You have arrived!', 'good'); vibrate([45, 60, 45]); }
   }
   function updateDistanceLabel() {
     var el = $('mapDist');
@@ -773,7 +860,8 @@
     mmCtx.translate(C, C);
     mmCtx.rotate(-car.heading);
     mmCtx.translate(-car.x * scale, -car.z * scale);
-    mmCtx.drawImage(mapThumb, -WORLD / 2 * scale, -WORLD / 2 * scale, WORLD * scale, WORLD * scale);
+    mmCtx.drawImage(city.thumb, -city.extentW / 2 * scale, -city.extentD / 2 * scale,
+      city.extentW * scale, city.extentD * scale);
     if (route && route.length > 1) {
       mmCtx.beginPath();
       route.forEach(function (p, i) {
@@ -819,7 +907,7 @@
   }
   function fullMapMinScale() {
     var c = $('fullMapCanvas');
-    return Math.min(c.width, c.height) / WORLD * 0.92; // whole city fits
+    return Math.min(c.width / city.extentW, c.height / city.extentD) * 0.95; // whole city fits
   }
   function clampFullMapScale() {
     fullMap.scale = clamp(fullMap.scale, fullMapMinScale(), 6);
@@ -830,7 +918,7 @@
     var c = sizeFullMapCanvas();
     // Fill the screen: scale to the long dimension, centred on the car.
     // Zoom out (buttons/pinch/wheel) reveals the whole city.
-    fullMap.scale = Math.max(c.width, c.height) / WORLD;
+    fullMap.scale = Math.max(c.width / city.extentW, c.height / city.extentD);
     fullMap.cx = car.x; fullMap.cz = car.z;
     drawFullMap();
   }
@@ -862,9 +950,9 @@
     ctx.translate(c.width / 2, c.height / 2);
     ctx.scale(fullMap.scale, fullMap.scale);
     ctx.translate(-fullMap.cx, -fullMap.cz);
-    ctx.drawImage(mapThumb, -WORLD / 2, -WORLD / 2, WORLD, WORLD);
+    ctx.drawImage(city.thumb, -city.extentW / 2, -city.extentD / 2, city.extentW, city.extentD);
     ctx.strokeStyle = 'rgba(196,181,253,.75)'; ctx.lineWidth = 3 / fullMap.scale;
-    ctx.strokeRect(-WORLD / 2, -WORLD / 2, WORLD, WORLD);
+    ctx.strokeRect(-city.extentW / 2, -city.extentD / 2, city.extentW, city.extentD);
     if (route && route.length > 1) {
       ctx.beginPath();
       route.forEach(function (p, i) { i === 0 ? ctx.moveTo(p.x, p.z) : ctx.lineTo(p.x, p.z); });
@@ -969,7 +1057,12 @@
   $('handBtn').addEventListener('click', function () {
     initAudio(); input.handbrake = !input.handbrake; updateHandbrakeBtn();
   });
-  $('camBtn').addEventListener('click', function () { cameraMode = (cameraMode + 1) % 2; });
+  $('camBtn').addEventListener('click', function () {
+    cameraMode = (cameraMode + 1) % 2;
+    camFov += 7;   // soft punch that eases back — smooth view change
+    toast(cameraMode === 0 ? 'كاميرا خلفية 🎥' : 'كاميرا الكبوت 🎥',
+          cameraMode === 0 ? 'Chase camera' : 'Bonnet camera');
+  });
   $('resetBtn').addEventListener('click', function () {
     resetCar(); lessonStep = 0; updatePrompt(); toast('رجعنا لنقطة البداية', 'Back to the start');
   });
@@ -1089,9 +1182,10 @@
     while (drive.events.length) {
       var ev = drive.events.shift();
       if (ev === 'grind') {
-        grindSound();
+        grindSound(); vibrate(45);
         if (toastCooldown <= 0) { toast('⚙️ ادعس الكلتش قبل تبديل الغيار!', 'Press the clutch before changing gear!', 'bad'); toastCooldown = 2; }
       } else if (ev === 'stall') {
+        vibrate([70, 50, 70]);
         updateStartBtn();
         toast('طفي المحرك! 😬 ادعس كلتش وشغّل من جديد', 'Stalled! Clutch down and restart', 'bad');
       } else if (ev === 'judder' && toastCooldown <= 0) {
@@ -1111,13 +1205,51 @@
     car.yawRate = lerp(car.yawRate, desiredYaw, 1 - Math.exp(-dt * 7));
     car.heading += car.yawRate * dt;
     fwd = forwardVec(car.heading); right = rightVec(car.heading);
-    car.x += fwd.x * speed * dt;
-    car.z += fwd.z * speed * dt;
+    var moveX = fwd.x * speed * dt, moveZ = fwd.z * speed * dt;
+    if (city.collide) {
+      // Building collision: the Castelia heightfield holds the topmost
+      // surface, so a wall shows up as a big height step. Block steps
+      // over ~1.15 m (kerbs and ramps pass, building faces don't),
+      // sliding along the wall where possible, with a gentle bump.
+      var refH = groundHeight(car.x, car.z);
+      var blockedAt = function (px, pz) {
+        var pts = [[0, 0], [2.05, 0], [2.05, 0.82], [2.05, -0.82], [-1.95, 0], [0, 0.9], [0, -0.9]];
+        for (var i = 0; i < pts.length; i++) {
+          var sx = px + fwd.x * pts[i][0] + right.x * pts[i][1];
+          var sz = pz + fwd.z * pts[i][0] + right.z * pts[i][1];
+          if (groundHeight(sx, sz) > refH + 1.15) return true;
+        }
+        return false;
+      };
+      if (!blockedAt(car.x + moveX, car.z + moveZ)) {
+        car.x += moveX; car.z += moveZ;
+      } else if (!blockedAt(car.x + moveX, car.z)) {
+        car.x += moveX; drive.speed *= 0.82;
+      } else if (!blockedAt(car.x, car.z + moveZ)) {
+        car.z += moveZ; drive.speed *= 0.82;
+      } else {
+        if (Math.abs(drive.speed) > 1.2) { thudSound(); vibrate(35); }
+        drive.speed *= 0.25;
+        if (toastCooldown <= 0 && Math.abs(speed) > 2) {
+          toast('اصطدمت بمبنى! 🏢', 'You hit a building!', 'bad'); toastCooldown = 2.5;
+        }
+      }
+      // Water: heavy drag so the bay is slow going, streets are faster.
+      if (city.waterY !== null && groundHeight(car.x, car.z) < city.waterY) {
+        drive.speed *= Math.exp(-dt * 1.15);
+        if (toastCooldown <= 0) {
+          toast('أنت بالمي! 🌊 ارجع للبر', 'You are in the water! Head back to land', 'bad');
+          toastCooldown = 3;
+        }
+      }
+    } else {
+      car.x += moveX; car.z += moveZ;
+    }
 
-    // Boundary: invisible wall at the tile edge.
-    var lim = WORLD / 2 - 18;
-    if (Math.abs(car.x) > lim || Math.abs(car.z) > lim) {
-      car.x = clamp(car.x, -lim, lim); car.z = clamp(car.z, -lim, lim);
+    // Boundary: invisible wall at the city edge.
+    var limX = city.extentW / 2 - 18, limZ = city.extentD / 2 - 18;
+    if (Math.abs(car.x) > limX || Math.abs(car.z) > limZ) {
+      car.x = clamp(car.x, -limX, limX); car.z = clamp(car.z, -limZ, limZ);
       drive.speed *= 0.45;
       if (toastCooldown <= 0) { toast('وصلت لحد المدينة — ارجع للداخل', 'Edge of the city — turn back', 'bad'); toastCooldown = 3; }
     }
@@ -1129,6 +1261,10 @@
       var wz = car.z - right.z * w[0] + fwd.z * w[1];
       return groundHeight(wx, wz);
     });
+    if (city.collide) {
+      var centreH = groundHeight(car.x, car.z);
+      wh = wh.map(function (h) { return Math.min(h, centreH + 1.5); });
+    }
     var groundY = (wh[0] + wh[1] + wh[2] + wh[3]) / 4;
     if (car.y > groundY + 0.32 && car.vy <= 0.5) {
       car.vy -= 9.81 * dt;               // airborne over a crest
@@ -1179,8 +1315,14 @@
     ctx.beginPath(); ctx.arc(cx, cy, R, start, start + sweep); ctx.stroke();
     ctx.strokeStyle = '#e5484d';
     ctx.beginPath(); ctx.arc(cx, cy, R, angle(7000), angle(8000)); ctx.stroke();
-    ctx.strokeStyle = '#8b5cf6';
+    var grad = ctx.createLinearGradient(0, 0, W, 0);
+    grad.addColorStop(0, '#7c3aed'); grad.addColorStop(0.65, '#a855f7');
+    grad.addColorStop(1, drive.rpm > 6400 ? '#e5484d' : '#e9d5ff');
+    ctx.strokeStyle = grad;
+    ctx.shadowColor = drive.rpm > 6400 ? 'rgba(229,72,77,.9)' : 'rgba(168,85,247,.8)';
+    ctx.shadowBlur = 14;
     ctx.beginPath(); ctx.arc(cx, cy, R, start, angle(Math.max(drive.rpm, 0))); ctx.stroke();
+    ctx.shadowBlur = 0;
     ctx.fillStyle = '#c4b5fd'; ctx.font = 'bold 21px system-ui'; ctx.textAlign = 'center';
     for (var k = 0; k <= 8; k++) {
       var a = angle(k * 1000);
@@ -1199,7 +1341,9 @@
     var el = $(id);
     el.querySelector('.fill').style.height = (value * 100) + '%';
     el.querySelector('.pad').style.bottom = 'calc(6px + ' + (value * 62) + '%)';
+    el.classList.toggle('pressed', value > 0.04);
   }
+  var biteWas = false, biteVibeAt = 0;
   var distTick = 0;
   function updateHUD(dt) {
     drawTach();
@@ -1207,6 +1351,13 @@
     $('speedMph').textContent = String(Math.round(mph));
     $('speedKmh').textContent = Math.round(kmh) + ' km/h';
     $('clutchFill').style.width = (input.clutch * 100) + '%';
+    var inBite = input.clutch > 0.35 && input.clutch < 0.65 && drive.gear !== 0 && drive.engineOn;
+    $('clutchBar').classList.toggle('bite', inBite);
+    if (inBite && !biteWas && performance.now() - biteVibeAt > 600) {
+      vibrate(9); biteVibeAt = performance.now();   // feel the bite point
+    }
+    biteWas = inBite;
+    $('gearNow').classList.toggle('shift', drive.rpm > 6400 && drive.gear > 0);
     setPedalVisual('pedalClutch', inputTarget.clutch);
     setPedalVisual('pedalBrake', inputTarget.brake);
     setPedalVisual('pedalGas', inputTarget.throttle);
@@ -1336,6 +1487,226 @@
   });
 
 
+
+  // ---------- Castelia City: streamed packs, full fidelity ----------
+  var casteliaLoading = null;
+  function fetchWithProgress(url, onBytes) {
+    return fetch(url).then(function (res) {
+      if (!res.ok) throw new Error(url + ' HTTP ' + res.status);
+      if (!res.body || !res.body.getReader) {
+        return res.arrayBuffer().then(function (buf) { onBytes(buf.byteLength); return buf; });
+      }
+      var reader = res.body.getReader(), chunks = [], received = 0;
+      function pump() {
+        return reader.read().then(function (r) {
+          if (r.done) {
+            var buf = new ArrayBuffer(received), u8 = new Uint8Array(buf), off = 0;
+            chunks.forEach(function (c) { u8.set(c, off); off += c.byteLength; });
+            return buf;
+          }
+          chunks.push(r.value); received += r.value.byteLength;
+          onBytes(r.value.byteLength);
+          return pump();
+        });
+      }
+      return pump();
+    });
+  }
+  function loadCastelia(onProgress) {
+    if (cities.castelia) return Promise.resolve(cities.castelia);
+    if (casteliaLoading) return casteliaLoading;
+    var base = 'data/castelia/';
+    var totalBytes = 58 * 1024 * 1024, doneBytes = 0; // refined by manifest sizes if present
+    function tick(n) {
+      doneBytes += n;
+      if (onProgress) onProgress(Math.min(doneBytes / totalBytes, 0.99));
+    }
+    casteliaLoading = fetch(base + 'manifest.json')
+      .then(function (r) { if (!r.ok) throw new Error('manifest HTTP ' + r.status); return r.json(); })
+      .then(function (man) {
+        if (man.totalBytes) totalBytes = man.totalBytes;
+        var jobs = [];
+        var geoBufs = [], texBufs = [], heightBuf = null, mapBlob = null;
+        for (var i = 0; i < man.geoPacks; i++) (function (i) {
+          jobs.push(fetchWithProgress(base + 'geo' + i + '.bin', tick)
+            .then(function (b) { geoBufs[i] = b; }));
+        })(i);
+        for (var j = 0; j < man.texPacks; j++) (function (j) {
+          jobs.push(fetchWithProgress(base + 'tex' + j + '.bin', tick)
+            .then(function (b) { texBufs[j] = b; }));
+        })(j);
+        jobs.push(fetchWithProgress(base + 'height.bin', tick)
+          .then(function (b) { heightBuf = b; }));
+        jobs.push(fetchWithProgress(base + 'map.jpg', tick)
+          .then(function (b) { mapBlob = new Blob([b], { type: 'image/jpeg' }); }));
+        return Promise.all(jobs).then(function () {
+          return buildCastelia(man, geoBufs, texBufs, heightBuf, mapBlob);
+        });
+      })
+      .then(function (c) {
+        cities.castelia = c;
+        casteliaLoading = null;
+        if (onProgress) onProgress(1);
+        return c;
+      })
+      .catch(function (err) { casteliaLoading = null; throw err; });
+    return casteliaLoading;
+  }
+  function buildCastelia(man, geoBufs, texBufs, heightBuf, mapBlob) {
+    return new Promise(function (resolve) {
+      var group = new THREE.Group();
+      group.visible = false;
+      // textures from packs (original bytes, blob URLs)
+      var texObjs = man.textures.map(function (t) {
+        var blob = new Blob([texBufs[t.pack].slice(t.off, t.off + t.len)], { type: t.mime });
+        var tex = new THREE.TextureLoader().load(URL.createObjectURL(blob));
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 8;
+        return tex;
+      });
+      var mats = man.materials.map(function (m) {
+        var glassy = /glass|translucent/i.test(m.name || '');
+        var opacity = m.opacity < 1 ? m.opacity : (glassy ? 0.55 : 1);
+        return new THREE.MeshStandardMaterial({
+          color: new THREE.Color(m.kd[0], m.kd[1], m.kd[2]),
+          map: m.tex !== null && m.tex !== undefined ? texObjs[m.tex] : null,
+          roughness: glassy ? 0.25 : 0.92, metalness: glassy ? 0.35 : 0.0,
+          side: THREE.DoubleSide,
+          transparent: opacity < 1, opacity: opacity
+        });
+      });
+      man.meshes.forEach(function (mesh) {
+        var buf = geoBufs[mesh.pack], v = mesh.vcount;
+        var geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(
+          new Float32Array(buf, mesh.off, v * 3), 3));
+        var nor8 = new Int8Array(buf, mesh.off + v * 12, v * 4);
+        var normals = new Float32Array(v * 3);
+        for (var i = 0; i < v; i++) {
+          normals[i * 3] = nor8[i * 4] / 127;
+          normals[i * 3 + 1] = nor8[i * 4 + 1] / 127;
+          normals[i * 3 + 2] = nor8[i * 4 + 2] / 127;
+        }
+        geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+        geo.setAttribute('uv', new THREE.BufferAttribute(
+          new Float32Array(buf, mesh.off + v * 16, v * 2), 2));
+        geo.setIndex(new THREE.BufferAttribute(
+          new Uint32Array(buf, mesh.off + v * 24, mesh.icount), 1));
+        var b = mesh.bounds;
+        geo.boundingSphere = new THREE.Sphere(
+          new THREE.Vector3((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2),
+          Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2);
+        var m3 = new THREE.Mesh(geo, mats[mesh.m]);
+        m3.castShadow = true; m3.receiveShadow = true;
+        group.add(m3);
+      });
+      scene.add(group);
+      // heightfield ground (decimetres, topmost surface)
+      var grid = man.grid, hdata = new Int16Array(heightBuf);
+      var W = man.extent.w, D = man.extent.d;
+      function casteliaGround(x, z) {
+        var gx = clamp((x + W / 2) / grid.cell - 0.5, 0, grid.cols - 1);
+        var gz = clamp((z + D / 2) / grid.cell - 0.5, 0, grid.rows - 1);
+        var x0 = Math.floor(gx), z0 = Math.floor(gz);
+        var x1 = Math.min(x0 + 1, grid.cols - 1), z1 = Math.min(z0 + 1, grid.rows - 1);
+        var fx = gx - x0, fz = gz - z0;
+        var h00 = hdata[z0 * grid.cols + x0], h10 = hdata[z0 * grid.cols + x1];
+        var h01 = hdata[z1 * grid.cols + x0], h11 = hdata[z1 * grid.cols + x1];
+        return lerp(lerp(h00, h10, fx), lerp(h01, h11, fx), fz) / 10;
+      }
+      // routing grid: 8 m cells sampled from the heightfield
+      var step = 4, rcols = Math.ceil(grid.cols / step), rrows = Math.ceil(grid.rows / step);
+      var rheights = new Float32Array(rcols * rrows);
+      for (var rz = 0; rz < rrows; rz++)
+        for (var rx = 0; rx < rcols; rx++)
+          rheights[rz * rcols + rx] =
+            hdata[Math.min(rz * step + 2, grid.rows - 1) * grid.cols +
+                  Math.min(rx * step + 2, grid.cols - 1)] / 10;
+      var img = new Image();
+      img.onload = function () {
+        var thumb = document.createElement('canvas');
+        thumb.width = img.width; thumb.height = img.height;
+        thumb.getContext('2d').drawImage(img, 0, 0);
+        resolve({
+          id: 'castelia', nameAr: 'كاستيليا', nameEn: 'Castelia City', group: group,
+          extentW: W, extentD: D, thumb: thumb,
+          spawn: man.spawn, groundHeight: casteliaGround,
+          collide: true, waterY: man.waterY,
+          route: { cols: rcols, rows: rrows, cellW: grid.cell * step, cellD: grid.cell * step,
+                   heights: rheights, originX: -W / 2, originZ: -D / 2 }
+        });
+      };
+      img.onerror = function () { img.onload(); };
+      img.src = URL.createObjectURL(mapBlob);
+    });
+  }
+  function switchCity(next) {
+    if (city && city.group) city.group.visible = false;
+    city = next;
+    city.group.visible = true;
+    clearWaypoint(false);
+    lessonStep = 0;
+    resetCar();
+    updatePrompt();
+    $('minimapLbl').textContent = city.nameAr + ' · ' + city.nameEn.toUpperCase();
+    $('menuSub').textContent = settings.lang === 'ar'
+      ? 'تعلّم السواقة المانيوال في ' + city.nameAr + ' 🏙️'
+      : 'Learn manual driving in ' + city.nameEn + ' 🏙️';
+    camPos.set(car.x, car.y + 3.6, car.z + 9.5);
+    applyQuality();
+    document.querySelectorAll('.cityCard').forEach(function (card) {
+      card.classList.toggle('on', card.dataset.city === city.id);
+      var badge = card.querySelector('.badge');
+      if (badge) badge.textContent = card.dataset.city === city.id
+        ? (settings.lang === 'ar' ? '✓ مختارة' : '✓ Selected')
+        : (settings.lang === 'ar' ? 'اختر' : 'Select');
+    });
+  }
+  function selectCity(id) {
+    initAudio();
+    if (city && city.id === id) return;
+    if (cities[id]) { switchCity(cities[id]); return; }
+    var def = CITY_DEFS.filter(function (d) { return d.id === id; })[0];
+    var overlay = $('loading');
+    $('loadTitle').textContent = settings.lang === 'ar'
+      ? 'جاري تحميل ' + def.nameAr + '…' : 'Loading ' + def.nameEn + '…';
+    $('loadLabel').textContent = settings.lang === 'ar'
+      ? 'المدينة كاملة بكل تفاصيلها — لحظات بس'
+      : 'The full city with every detail — just a moment';
+    overlay.classList.add('open');
+    var setBar = function (f) {
+      $('loadBar').style.width = Math.round(f * 100) + '%';
+      $('loadPct').textContent = Math.round(f * 100) + '%';
+    };
+    setBar(0);
+    loadCastelia(setBar).then(function (c) {
+      overlay.classList.remove('open');
+      switchCity(c);
+      toast('أهلاً في ' + c.nameAr + ' 🌆', 'Welcome to ' + c.nameEn, 'good');
+    }).catch(function (err) {
+      overlay.classList.remove('open');
+      toast('ما قدرت أحمّل المدينة 😬', 'City failed to load: ' + err.message, 'bad');
+    });
+  }
+  function buildCityPicker() {
+    var wrap = $('cityPick');
+    wrap.innerHTML = '';
+    CITY_DEFS.forEach(function (def) {
+      var card = document.createElement('div');
+      card.className = 'cityCard' + (city && city.id === def.id ? ' on' : '');
+      card.dataset.city = def.id;
+      card.innerHTML = '<div class="ico">' + def.icon + '</div>' +
+        '<div class="nm">' + (settings.lang === 'ar' ? def.nameAr : def.nameEn) + '</div>' +
+        '<div class="ds">' + (settings.lang === 'ar' ? def.descAr : def.descEn) + '</div>' +
+        '<span class="badge">' + (city && city.id === def.id
+          ? (settings.lang === 'ar' ? '✓ مختارة' : '✓ Selected')
+          : (settings.lang === 'ar' ? 'اختر' : 'Select')) + '</span>';
+      card.addEventListener('click', function () { selectCity(def.id); });
+      wrap.appendChild(card);
+    });
+  }
+
   // ---------- menu / pause / settings wiring ----------
   function togglePause() {
     if (uiState === 'playing') { uiState = 'pause'; showOverlay('pauseMenu'); }
@@ -1382,6 +1753,7 @@
   });
 
   setMenuLighting(true);
+  buildCityPicker();
   applyQuality();
   applyLanguage();
   syncSettingsUI();
