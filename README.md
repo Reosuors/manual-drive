@@ -5,6 +5,10 @@ Learn to drive a **manual** car, free-roaming a high-detail 3D relief of
 (Three.js + Capacitor → Android APK). Fully offline; bilingual Arabic/English UI.
 
 ## The game
+- **Landscape only** (locked in the Android manifest; rotate prompt in a
+  portrait browser). HUD laid out for landscape: gauges left, prompt and
+  buttons top-centre, minimap top-right, steering bottom-left, gear stick
+  and pedals bottom-right.
 - **Main menu** over a dusk orbit of the car/city: Start Driving, Lessons,
   Settings. Pause menu in-game (resume / restart / settings / main menu).
 - **Settings**: graphics quality presets (Low/Medium/High/Ultra — pixel
@@ -21,9 +25,13 @@ Learn to drive a **manual** car, free-roaming a high-detail 3D relief of
   understeer, filtered analogue inputs, lagged chase camera with speed FOV.
 - **Whole-city free-roam**: the full 200×200 Oldham relief tile scaled to
   2 km × 2 km, ~816k-triangle heightfield mesh sampled from the original
-  564k-triangle STL; the same heightmap drives ground physics.
-- **GTA-style map**: rotating minimap with route line; tap it for the full
-  city map, tap anywhere to set a waypoint. A* routing over the heightmap
+  564k-triangle STL; the same heightmap drives ground physics. Extreme
+  building-extrusion spikes are soft-compressed/smoothed at load, and the
+  terrain is coloured as a city (asphalt/concrete, warm rooftops where the
+  relief is rough, green only in smooth park pockets) — maps match.
+- **GTA-style map**: rotating minimap with route line; tap it for the
+  full-screen city map (fills the landscape screen, side panel with
+  close/clear/zoom), tap anywhere to set a waypoint. A* routing over the heightmap
   prefers flat ground; violet route on both maps, distance readout,
   arrival detection, light beam at the destination.
 - **Guided lessons** in free-roam: start, clutch, 1st, bite point, move
@@ -56,6 +64,7 @@ node tests/drivetrain.test.js   # drivetrain unit checks
 ## APK build
 Text-only repo: CI generates the Android project (`npx cap add android`,
 app id `com.reosuors.manualdrive`), injects icon/splash from `assets/*.b64`,
-builds with the runner-preinstalled Android SDK, and publishes
-`app-debug.apk` as the `v1.0.0` GitHub release. Push to `main` or run the
+builds with the runner-preinstalled Android SDK, locks landscape
+orientation in the generated manifest, and publishes
+`app-debug.apk` as the `v1.1.0` GitHub release. Push to `main` or run the
 "Android APK" workflow manually.
