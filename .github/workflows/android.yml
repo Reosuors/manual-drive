@@ -6,7 +6,7 @@ on:
       version:
         description: "Release version"
         required: true
-        default: "v1.1.0"
+        default: "v2.0.0"
   push:
     branches:
       - main
@@ -94,6 +94,6 @@ jobs:
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.version || 'v1.1.0' }}
-          name: Manual Drive ${{ inputs.version || 'v1.1.0' }}
+          tag_name: ${{ inputs.version || 'v2.0.0' }}
+          name: Manual Drive ${{ inputs.version || 'v2.0.0' }}
           files: android/app/build/outputs/apk/debug/app-debug.apk
