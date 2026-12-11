@@ -1,0 +1,78 @@
+name: Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version"
+        required: true
+        default: "v1.0.0"
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      # The GitHub runner image already includes the Android SDK (platforms,
+      # build-tools, accepted licences), so no SDK setup step is needed.
+      - name: Show Android SDK contents
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "20"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install dependencies
+        timeout-minutes: 10
+        run: npm ci --no-audit --no-fund --fetch-retries=3 --fetch-retry-mintimeout=10000 --fetch-retry-maxtimeout=60000
+      # The android/ project is generated here in CI (not committed to the repo),
+      # so the repo stays text-only. Capacitor reads appId/appName from
+      # capacitor.config.json.
+      - name: Generate Android project
+        run: npx cap add android
+      - name: Apply custom icon and splash
+        run: |
+          base64 -d assets/icon.png.b64 > /tmp/icon.png
+          base64 -d assets/splash-port.png.b64 > /tmp/splash-port.png
+          base64 -d assets/splash-land.png.b64 > /tmp/splash-land.png
+          RES=android/app/src/main/res
+          # Remove adaptive-icon XMLs so the custom PNG icon is used on all devices
+          rm -f $RES/mipmap-anydpi-v26/ic_launcher.xml $RES/mipmap-anydpi-v26/ic_launcher_round.xml
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            cp /tmp/icon.png $RES/mipmap-$d/ic_launcher.png
+            cp /tmp/icon.png $RES/mipmap-$d/ic_launcher_round.png
+            cp /tmp/icon.png $RES/mipmap-$d/ic_launcher_foreground.png
+          done
+          cp /tmp/splash-land.png $RES/drawable/splash.png
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            cp /tmp/splash-port.png $RES/drawable-port-$d/splash.png
+            cp /tmp/splash-land.png $RES/drawable-land-$d/splash.png
+          done
+      - run: npx cap sync android
+      - run: ./android/gradlew -p android assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.version || 'v1.0.0' }}
+          name: Manual Drive ${{ inputs.version || 'v1.0.0' }}
+          files: android/app/build/outputs/apk/debug/app-debug.apk
