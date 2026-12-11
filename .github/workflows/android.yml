@@ -6,7 +6,7 @@ on:
       version:
         description: "Release version"
         required: true
-        default: "v1.0.0"
+        default: "v1.1.0"
   push:
     branches:
       - main
@@ -46,6 +46,27 @@ jobs:
       # capacitor.config.json.
       - name: Generate Android project
         run: npx cap add android
+      - name: Lock landscape orientation
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path('android/app/src/main/AndroidManifest.xml')
+          s = p.read_text()
+          m = re.search(r'<activity\b[^>]*android:name="[^"]*MainActivity"[^>]*>', s, re.S)
+          if not m:
+              raise SystemExit('MainActivity activity tag not found in AndroidManifest.xml')
+          tag = m.group(0)
+          if 'android:screenOrientation=' in tag:
+              new_tag = re.sub(r'android:screenOrientation="[^"]*"',
+                               'android:screenOrientation="landscape"', tag, count=1)
+          else:
+              new_tag = tag.replace('<activity',
+                                    '<activity android:screenOrientation="landscape"', 1)
+          if 'android:screenOrientation="landscape"' not in new_tag:
+              raise SystemExit('Failed to set landscape orientation')
+          p.write_text(s[:m.start()] + new_tag + s[m.end():])
+          print(new_tag)
+          PY
       - name: Apply custom icon and splash
         run: |
           base64 -d assets/icon.png.b64 > /tmp/icon.png
@@ -73,6 +94,6 @@ jobs:
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.version || 'v1.0.0' }}
-          name: Manual Drive ${{ inputs.version || 'v1.0.0' }}
+          tag_name: ${{ inputs.version || 'v1.1.0' }}
+          name: Manual Drive ${{ inputs.version || 'v1.1.0' }}
           files: android/app/build/outputs/apk/debug/app-debug.apk
