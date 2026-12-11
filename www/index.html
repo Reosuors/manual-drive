@@ -211,6 +211,47 @@
     .tbtn { min-width:42px; font-size:11px; padding:6px 4px; }
     #prompt .ar { font-size:13px; } #prompt .en { font-size:10px; }
   }
+  /* city picker */
+  #cityPick { display:flex; gap:10px; margin:4px 0 12px; }
+  .cityCard { flex:1; cursor:pointer; border-radius:18px; padding:13px 12px; text-align:center;
+    border:2px solid rgba(139,92,246,.45);
+    background:linear-gradient(165deg, rgba(42,27,74,.66), rgba(13,9,26,.78));
+    transition:transform .16s ease, border-color .16s ease, box-shadow .16s ease; }
+  .cityCard:hover { transform:translateY(-2px); }
+  .cityCard.on { border-color:#c4b5fd;
+    box-shadow:0 0 0 2px rgba(168,85,247,.55), 0 14px 34px rgba(76,29,149,.55); }
+  .cityCard .ico { font-size:30px; line-height:1.1; }
+  .cityCard .nm { font-size:19px; font-weight:950; margin-top:2px; }
+  .cityCard .ds { font-size:11.5px; color:#c4b5fd; font-weight:700; line-height:1.45; margin-top:3px; }
+  .cityCard .badge { display:inline-block; margin-top:6px; padding:2px 10px; border-radius:999px;
+    font-size:10.5px; font-weight:900; background:rgba(139,92,246,.35); color:#e9d5ff; }
+  .cityCard.on .badge { background:#8b5cf6; color:#fff; }
+  /* loading overlay */
+  #loading { position:fixed; inset:0; z-index:60; display:none; align-items:center; justify-content:center;
+    background:radial-gradient(ellipse 80% 60% at 50% 40%, rgba(76,29,149,.55), rgba(8,5,20,.92) 75%); }
+  #loading.open { display:flex; }
+  #loading .card { width:min(460px,90vw); padding:28px 26px; text-align:center; }
+  #loadTitle { font-size:26px; font-weight:950; margin-bottom:6px; }
+  #loadLabel { color:#c4b5fd; font-weight:800; font-size:14px; min-height:20px; }
+  #loadTrack { height:16px; border-radius:9px; background:#241a3d; overflow:hidden; margin:16px 0 8px;
+    border:1px solid rgba(168,85,247,.6); }
+  #loadBar { height:100%; width:0%; border-radius:9px;
+    background:linear-gradient(90deg,#7c3aed,#a855f7,#e9d5ff);
+    box-shadow:0 0 18px rgba(168,85,247,.9); transition:width .25s ease; }
+  #loadPct { font-weight:950; font-size:18px; }
+  /* gear-stick knob that travels the H-gate */
+  #gate { position:relative; }
+  #gearKnob { position:absolute; width:34px; height:34px; border-radius:50%; z-index:3; pointer-events:none;
+    background:radial-gradient(circle at 35% 30%, #e9d5ff, #8b5cf6 55%, #4c1d95);
+    border:2px solid #e9d5ff; box-shadow:0 6px 18px rgba(0,0,0,.6), 0 0 16px rgba(168,85,247,.85);
+    transform:translate(-50%,-50%); transition:left .18s cubic-bezier(.3,1.4,.5,1), top .18s cubic-bezier(.3,1.4,.5,1); }
+  /* pedal press + clutch bite glow + wheel marker */
+  .pedal .pad { transition:box-shadow .12s ease, filter .12s ease; }
+  .pedal.pressed .pad { filter:brightness(1.45); box-shadow:0 0 18px rgba(168,85,247,.95); }
+  #clutchBar.bite { box-shadow:0 0 14px rgba(74,222,128,.95); }
+  #wheelMark { position:absolute; left:50%; top:3px; width:10px; height:22px; margin-left:-5px;
+    border-radius:5px; background:#a855f7; box-shadow:0 0 10px rgba(168,85,247,.95); z-index:2; }
+  #gearNow.shift { border-color:#e5484d; color:#fca5a5; box-shadow:0 0 18px rgba(229,72,77,.9); }
   @media (max-height:380px) {
     #gauges { transform:scale(.9); transform-origin:top left; }
     #steerWrap { transform:scale(.92); transform-origin:bottom left; }
@@ -252,7 +293,7 @@
 </div>
 
 <div id="steerWrap">
-  <div id="wheel"><div id="wheelHub">🛞</div></div>
+  <div id="wheel"><div id="wheelMark"></div><div id="wheelHub">🛞</div></div>
   <div id="steerBtns">
     <div class="sbtn panel" id="steerL">◀</div>
     <div class="sbtn panel" id="steerR">▶</div>
@@ -260,7 +301,7 @@
 </div>
 
 <div id="minimapWrap" class="panel">
-  <div class="lbl">أولدهام · OLDHAM</div>
+  <div class="lbl" id="minimapLbl">أولدهام · OLDHAM</div>
   <canvas id="minimap" width="264" height="264"></canvas>
   <div id="mapDist"></div>
 </div>
@@ -268,6 +309,7 @@
 <div id="gearStick" class="panel">
   <div class="lbl">الغيار · GEAR</div>
   <div id="gate">
+    <div id="gearKnob"></div>
     <button class="gbtn" data-gear="1">1</button>
     <button class="gbtn" data-gear="3">3</button>
     <button class="gbtn" data-gear="5">5</button>
@@ -307,7 +349,8 @@
     <div class="moon"></div>
     <div class="titleAr">قيادة مانيوال</div>
     <div class="titleEn">MANUAL DRIVE</div>
-    <div class="sub" data-ar="تعلّم السواقة المانيوال في أولدهام 🏙️" data-en="Learn manual driving in Oldham 🏙️">تعلّم السواقة المانيوال في أولدهام 🏙️</div>
+    <div class="sub" id="menuSub">تعلّم السواقة المانيوال 🏙️</div>
+    <div id="cityPick"></div>
     <button class="menuBtn" id="menuStart" data-ar="🏁 ابدأ القيادة" data-en="🏁 Start Driving">🏁 ابدأ القيادة</button>
     <button class="menuBtn" id="menuLessons" data-ar="🎓 الدروس" data-en="🎓 Lessons">🎓 الدروس</button>
     <button class="menuBtn secondary" id="menuSettings" data-ar="⚙️ الإعدادات" data-en="⚙️ Settings">⚙️ الإعدادات</button>
@@ -362,6 +405,14 @@
     <button class="menuBtn" id="settingsBack" data-ar="↩️ رجوع" data-en="↩️ Back">↩️ رجوع</button>
   </div>
 </div>
+
+<div id="loading"><div class="card panel">
+  <div class="moon"></div>
+  <div id="loadTitle">جاري تحميل المدينة…</div>
+  <div id="loadLabel">Loading city…</div>
+  <div id="loadTrack"><div id="loadBar"></div></div>
+  <div id="loadPct">0%</div>
+</div></div>
 
 <div id="fullMap">
   <canvas id="fullMapCanvas"></canvas>
