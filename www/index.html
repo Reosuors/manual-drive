@@ -15,54 +15,55 @@
     border:1px solid rgba(168,85,247,.5); border-radius:16px;
     backdrop-filter: blur(10px) saturate(1.3); -webkit-backdrop-filter: blur(10px) saturate(1.3);
     box-shadow:0 10px 32px rgba(0,0,0,.42), inset 0 1px 0 rgba(233,213,255,.18); }
-  /* top bar */
-  #topbar { position:fixed; top:calc(env(safe-area-inset-top) + 8px); left:8px; right:8px;
-    display:flex; gap:8px; align-items:flex-start; pointer-events:none; z-index:10; }
-  #title { padding:8px 14px; font-weight:800; letter-spacing:.4px; }
-  #title small { display:block; font-weight:600; color:#c4b5fd; font-size:11px; }
-  #prompt { flex:1; padding:8px 14px; text-align:center; min-height:58px; }
-  #prompt .ar { font-size:clamp(15px,2.6vw,21px); font-weight:800; }
-  #prompt .en { font-size:clamp(11px,1.8vw,14px); color:#c4b5fd; font-weight:600; }
-  #prompt .step { font-size:11px; color:#9a8fb8; font-weight:700; }
-  .tbtn { pointer-events:auto; cursor:pointer; padding:10px 12px; font-weight:800; color:#f5f3ff;
-    font-size:13px; text-align:center; }
+  /* landscape HUD: gauges left, prompt/buttons top-centre, minimap top-right */
+  #topbar { position:fixed; top:calc(env(safe-area-inset-top) + 6px); left:204px; right:146px;
+    display:flex; gap:6px; align-items:flex-start; pointer-events:none; z-index:10; }
+  #title { display:none; }
+  #prompt { flex:1; min-width:0; padding:6px 10px; text-align:center; min-height:50px; }
+  #prompt .ar { font-size:clamp(14px,2.1vw,19px); font-weight:800; line-height:1.2; }
+  #prompt .en { font-size:clamp(10px,1.45vw,13px); color:#c4b5fd; font-weight:600; line-height:1.2; }
+  #prompt .step { font-size:10px; color:#9a8fb8; font-weight:700; }
+  .tbtn { pointer-events:auto; cursor:pointer; min-width:50px; padding:7px 6px; font-weight:800; color:#f5f3ff;
+    font-size:12px; line-height:1.15; text-align:center; }
   .tbtn:active { background:rgba(139,92,246,.5); }
   /* gauges */
-  #gauges { position:fixed; left:8px; top:calc(env(safe-area-inset-top) + 84px); padding:8px 10px; z-index:9; }
-  #tach { width:172px; height:112px; display:block; }
-  #speedRow { display:flex; align-items:baseline; gap:8px; justify-content:center; margin-top:-6px; }
-  #speedMph { font-size:34px; font-weight:900; line-height:1; }
-  #speedUnit { font-size:12px; color:#c4b5fd; font-weight:800; }
-  #speedKmh { font-size:12px; color:#9a8fb8; font-weight:700; }
-  #gearBox { text-align:center; margin-top:4px; }
-  #gearNow { display:inline-block; min-width:44px; padding:2px 10px; border-radius:10px;
-    background:#2a1b4a; border:2px solid #8b5cf6; font-size:26px; font-weight:900; }
+  #gauges { position:fixed; left:8px; top:calc(env(safe-area-inset-top) + 6px);
+    width:188px; padding:5px 8px 7px; z-index:9; }
+  #tach { width:170px; height:96px; display:block; margin:0 auto; }
+  #speedRow { display:flex; align-items:baseline; gap:7px; justify-content:center; margin-top:-8px; }
+  #speedMph { font-size:30px; font-weight:900; line-height:1; }
+  #speedUnit { font-size:11px; color:#c4b5fd; font-weight:800; }
+  #speedKmh { font-size:11px; color:#9a8fb8; font-weight:700; }
+  #gearBox { text-align:center; margin-top:3px; }
+  #gearNow { display:inline-block; min-width:42px; padding:1px 9px; border-radius:10px;
+    background:#2a1b4a; border:2px solid #8b5cf6; font-size:24px; font-weight:900; line-height:1.15; }
   /* clutch bar */
-  #clutchWrap { margin-top:8px; }
-  #clutchWrap .lbl { font-size:11px; font-weight:800; color:#c4b5fd; text-align:center; }
-  #clutchBar { position:relative; height:14px; border-radius:7px; background:#241a3d; overflow:hidden; margin-top:3px; }
+  #clutchWrap { margin-top:5px; }
+  #clutchWrap .lbl { font-size:10px; font-weight:800; color:#c4b5fd; text-align:center; white-space:nowrap; }
+  #clutchBar { position:relative; height:11px; border-radius:6px; background:#241a3d; overflow:hidden; margin-top:2px; }
   #clutchBite { position:absolute; top:0; bottom:0; left:35%; width:30%; background:rgba(74,222,128,.45); }
   #clutchFill { position:absolute; top:0; bottom:0; left:0; width:0%; background:#8b5cf6; }
   /* steering */
-  #steerWrap { position:fixed; left:14px; bottom:calc(env(safe-area-inset-bottom) + 14px); z-index:9; text-align:center; }
-  #wheel { width:148px; height:148px; border-radius:50%; cursor:grab; position:relative;
+  #steerWrap { position:fixed; left:10px; bottom:calc(env(safe-area-inset-bottom) + 8px); z-index:9;
+    display:flex; align-items:flex-end; gap:8px; text-align:center; }
+  #wheel { width:120px; height:120px; flex:0 0 auto; border-radius:50%; cursor:grab; position:relative;
     background:radial-gradient(circle at 50% 50%, #2a1b4a 0 26%, transparent 27%),
       conic-gradient(from 0deg, #171226 0 100%);
-    border:14px solid #241a3d; box-shadow:0 6px 24px rgba(0,0,0,.55), inset 0 0 0 3px #8b5cf6; }
+    border:12px solid #241a3d; box-shadow:0 6px 24px rgba(0,0,0,.55), inset 0 0 0 3px #8b5cf6; }
   #wheel::before, #wheel::after { content:""; position:absolute; background:#3b2a63; border-radius:6px; }
   #wheel::before { left:50%; top:50%; width:44%; height:13px; transform:translate(-100%,-50%); }
   #wheel::after { left:50%; top:50%; width:44%; height:13px; transform:translate(0,-50%); }
   #wheelHub { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
-    width:52px; height:52px; border-radius:50%; background:#2a1b4a; border:3px solid #8b5cf6;
+    width:46px; height:46px; border-radius:50%; background:#2a1b4a; border:3px solid #8b5cf6;
     display:flex; align-items:center; justify-content:center; font-size:22px; z-index:2; }
-  #steerBtns { display:flex; gap:10px; justify-content:center; margin-top:8px; }
-  .sbtn { width:56px; height:44px; font-size:20px; font-weight:900; cursor:pointer;
+  #steerBtns { display:flex; flex-direction:column; gap:7px; justify-content:center; }
+  .sbtn { width:50px; height:42px; font-size:19px; font-weight:900; cursor:pointer;
     display:flex; align-items:center; justify-content:center; }
   /* pedals */
-  #pedals { position:fixed; right:10px; bottom:calc(env(safe-area-inset-bottom) + 12px);
-    display:flex; gap:10px; align-items:flex-end; z-index:9; }
-  .pedal { width:64px; text-align:center; }
-  .pedal .track { position:relative; height:168px; border-radius:14px; background:rgba(23,18,38,.75);
+  #pedals { position:fixed; right:8px; bottom:calc(env(safe-area-inset-bottom) + 7px);
+    display:flex; gap:8px; align-items:flex-end; z-index:9; }
+  .pedal { width:58px; text-align:center; }
+  .pedal .track { position:relative; height:132px; border-radius:14px; background:rgba(23,18,38,.75);
     border:1px solid rgba(139,92,246,.5); overflow:hidden; cursor:pointer; }
   .pedal .fill { position:absolute; left:0; right:0; bottom:0; height:0%; }
   .pedal .pad { position:absolute; left:6px; right:6px; height:44px; bottom:6px; border-radius:10px;
@@ -74,37 +75,44 @@
   #pedalBrake .fill { background:rgba(229,72,77,.55); }
   #pedalGas .fill { background:rgba(74,222,128,.5); }
   /* minimap */
-  #minimapWrap { position:fixed; right:12px; top:calc(env(safe-area-inset-top) + 84px);
-    padding:6px; z-index:9; text-align:center; }
-  #minimapWrap .lbl { font-size:10px; font-weight:900; color:#c4b5fd; margin-bottom:3px; }
-  #minimap { width:132px; height:132px; display:block; border-radius:10px; cursor:pointer; }
+  #minimapWrap { position:fixed; right:8px; top:calc(env(safe-area-inset-top) + 6px);
+    padding:5px; z-index:9; text-align:center; }
+  #minimapWrap .lbl { font-size:10px; font-weight:900; color:#c4b5fd; margin-bottom:2px; }
+  #minimap { width:114px; height:114px; display:block; border-radius:10px; cursor:pointer; }
   #mapDist { font-size:13px; font-weight:900; color:#e9d5ff; min-height:16px; }
   /* full map */
-  #fullMap { position:fixed; inset:0; z-index:30; display:none; flex-direction:column;
-    background:#10131c; }
-  #fullMapCanvas { flex:1; width:100%; touch-action:none; cursor:crosshair; }
-  #fullMapBar { display:flex; gap:8px; align-items:center; padding:10px;
-    padding-bottom:calc(env(safe-area-inset-bottom) + 10px); background:rgba(16,12,28,.92); }
-  #fullMapBar .ttl { font-weight:900; font-size:17px; }
-  #fullMapDist { flex:1; text-align:center; font-weight:800; color:#c4b5fd; font-size:14px; }
-  .fmbtn { cursor:pointer; padding:11px 15px; font-weight:900; font-size:14px; }
+  #fullMap { position:fixed; inset:0; width:100vw; height:100dvh; z-index:30; display:none;
+    flex-direction:row; background:#141b26; }
+  #fullMapCanvas { flex:1 1 auto; min-width:0; min-height:0; width:100%; height:100%;
+    display:block; touch-action:none; cursor:crosshair; }
+  #fullMapBar { flex:0 0 196px; display:flex; flex-direction:column; gap:9px; align-items:stretch;
+    justify-content:center; padding:14px;
+    padding-right:calc(env(safe-area-inset-right) + 14px);
+    background:linear-gradient(180deg,rgba(42,27,74,.96),rgba(13,9,26,.97));
+    border-left:1px solid rgba(168,85,247,.55); box-shadow:-12px 0 32px rgba(0,0,0,.35); }
+  #fullMapBar .ttl { font-weight:900; font-size:19px; text-align:center; }
+  #fullMapDist { text-align:center; font-weight:800; color:#c4b5fd; font-size:14px; line-height:1.45;
+    min-height:42px; display:flex; align-items:center; justify-content:center; }
+  .fmbtn { cursor:pointer; padding:12px 10px; font-weight:900; font-size:15px; text-align:center; }
   .fmbtn:active { background:rgba(139,92,246,.5); }
   /* gear stick */
-  #gearStick { position:fixed; right:12px; top:calc(env(safe-area-inset-top) + 252px);
-    padding:10px; z-index:9; text-align:center; }
-  #gearStick .lbl { font-size:11px; font-weight:900; color:#c4b5fd; margin-bottom:6px; }
-  #gate { display:grid; grid-template-columns:repeat(3,46px); grid-template-rows:repeat(3,46px); gap:6px;
+  #gearStick { position:fixed; right:208px; bottom:calc(env(safe-area-inset-bottom) + 7px);
+    padding:8px; z-index:9; text-align:center; }
+  #gearStick .lbl { font-size:11px; font-weight:900; color:#c4b5fd; margin-bottom:5px; }
+  #gate { display:grid; grid-template-columns:repeat(3,43px); grid-template-rows:repeat(3,43px); gap:5px;
     background:radial-gradient(circle at 50% 50%, rgba(139,92,246,.25), transparent 70%); }
   .gbtn { border-radius:50%; border:2px solid #4c1d95; background:#171226; color:#f5f3ff;
     font-size:19px; font-weight:900; cursor:pointer; display:flex; align-items:center; justify-content:center; }
   .gbtn.on { background:#8b5cf6; border-color:#c4b5fd; box-shadow:0 0 16px rgba(139,92,246,.9); }
   .gbtn.neutral { font-size:14px; }
+  .gspacer { pointer-events:none; }
   /* start + handbrake */
-  #carBtns { position:fixed; left:50%; transform:translateX(-50%);
-    bottom:calc(env(safe-area-inset-bottom) + 12px); display:flex; gap:12px; z-index:9; }
-  .cbtn { cursor:pointer; padding:12px 16px; font-weight:900; font-size:14px; text-align:center; }
-  .cbtn small { display:block; font-size:10px; color:#c4b5fd; }
-  #startBtn.on { background:rgba(74,222,128,.35); border-color:#4ade80; }
+  #carBtns { position:fixed; left:196px; bottom:calc(env(safe-area-inset-bottom) + 8px);
+    display:flex; flex-direction:column; gap:7px; z-index:9; }
+  .cbtn { cursor:pointer; width:118px; padding:8px 10px; font-weight:900; font-size:13px; text-align:center; }
+  .cbtn small { display:block; font-size:9px; color:#c4b5fd; }
+  #startBtn { background:rgba(22,101,52,.62); border-color:#4ade80; }
+  #startBtn.on { background:rgba(153,27,27,.68); border-color:#f87171; }
   #handBtn.on { background:rgba(229,72,77,.4); border-color:#e5484d; }
   /* toast */
   #toast { position:fixed; left:50%; top:26%; transform:translate(-50%,-50%) scale(.95);
@@ -113,6 +121,14 @@
   #toast.show { opacity:1; transform:translate(-50%,-50%) scale(1); }
   #toast.bad { border-color:#e5484d; background:rgba(60,12,18,.85); }
   #toast.good { border-color:#4ade80; background:rgba(10,45,28,.85); }
+  /* rotate prompt: the game is designed and locked for landscape */
+  #rotatePrompt { position:fixed; inset:0; z-index:100; display:none; align-items:center; justify-content:center;
+    padding:24px; text-align:center; background:radial-gradient(circle at 50% 35%,#3b1470,#0b0b12 72%); }
+  #rotatePrompt .card { max-width:420px; padding:30px 24px; }
+  #rotatePrompt .icon { font-size:64px; line-height:1; margin-bottom:14px; }
+  #rotatePrompt h2 { margin:0 0 8px; font-size:28px; }
+  #rotatePrompt p { margin:0; color:#c4b5fd; font-weight:700; line-height:1.6; }
+  @media (orientation:portrait) { #rotatePrompt { display:flex; } }
   /* menus */
   .overlay { position:fixed; inset:0; z-index:40; display:flex; align-items:center; justify-content:center;
     padding:16px; opacity:0; pointer-events:none; transition:opacity .45s ease;
@@ -165,20 +181,52 @@
   .seg button.on { background:#8b5cf6; border-color:#e9d5ff; box-shadow:0 0 14px rgba(168,85,247,.8); }
   .setRow input[type=range] { width:100%; accent-color:#a855f7; height:34px; }
   .setVal { color:#c4b5fd; font-weight:900; }
-  @media (max-width: 760px) {
-    #gauges { transform:scale(.78); transform-origin:top left; }
-    #wheel { width:112px; height:112px; border-width:11px; }
-    .pedal { width:54px; } .pedal .track { height:138px; }
-    #gate { grid-template-columns:repeat(3,40px); grid-template-rows:repeat(3,40px); }
-    #gearStick { top:auto; bottom:calc(env(safe-area-inset-bottom) + 196px); }
-    #minimap { width:92px; height:92px; }
-    #title { display:none; }
-    #carBtns { bottom:calc(env(safe-area-inset-bottom) + 196px); }
+  @media (orientation:landscape) and (max-height:560px) {
+    .overlay { padding:10px; }
+    .menuCard { width:min(840px,97vw); max-height:96dvh; padding:16px 24px; overflow-y:auto; }
+    .moon { width:38px; height:38px; box-shadow:10px 4px 0 0 #e9d5ff; }
+    .titleAr { font-size:clamp(34px,7vh,50px); }
+    .titleEn { font-size:clamp(16px,3.6vh,24px); }
+    .menuCard .sub { margin:5px 0 11px; }
+    .menuBtn { display:inline-block; width:calc(50% - 9px); margin:6px 3px; padding:12px 14px; font-size:18px; }
+    #menuStart { width:calc(100% - 6px); }
+    .howto { margin-top:10px; font-size:12.5px; line-height:1.55; columns:2; column-gap:26px; }
+    #settingsMenu .menuCard { display:grid; grid-template-columns:1fr 1fr; column-gap:28px; align-items:start; }
+    #settingsMenu h1, #settingsMenu .sub, #settingsBack { grid-column:1 / -1; }
+    #settingsBack { width:calc(50% - 9px); justify-self:center; }
+    .setRow { margin:8px 0; }
+  }
+  @media (max-width:860px) {
+    #topbar { left:178px; right:132px; }
+    #gauges { width:166px; } #tach { width:150px; height:88px; }
+    #wheel { width:106px; height:106px; border-width:10px; }
+    .sbtn { width:44px; height:38px; }
+    #carBtns { left:168px; } .cbtn { width:106px; }
+    #gearStick { right:184px; }
+    #gate { grid-template-columns:repeat(3,39px); grid-template-rows:repeat(3,39px); }
+    .pedal { width:52px; } .pedal .track { height:118px; }
+    #minimap { width:100px; height:100px; }
+  }
+  @media (max-width:700px) {
+    .tbtn { min-width:42px; font-size:11px; padding:6px 4px; }
+    #prompt .ar { font-size:13px; } #prompt .en { font-size:10px; }
+  }
+  @media (max-height:380px) {
+    #gauges { transform:scale(.9); transform-origin:top left; }
+    #steerWrap { transform:scale(.92); transform-origin:bottom left; }
+    #pedals { transform:scale(.92); transform-origin:bottom right; }
+    #gearStick { transform:scale(.92); transform-origin:bottom right; }
+    #prompt { min-height:44px; }
   }
 </style>
 </head>
 <body>
 <div id="scene"></div>
+<div id="rotatePrompt"><div class="card panel">
+  <div class="icon">🔄📱</div>
+  <h2>دوّر موبايلك بالعرض</h2>
+  <p>اللعبة مصممة للوضع الأفقي<br>Rotate your phone to landscape</p>
+</div></div>
 
 <div id="topbar">
   <div id="title" class="panel">Manual Drive<small>تعلّم السواقة المانيوال</small></div>
@@ -223,9 +271,9 @@
     <button class="gbtn" data-gear="1">1</button>
     <button class="gbtn" data-gear="3">3</button>
     <button class="gbtn" data-gear="5">5</button>
+    <div class="gspacer"></div>
     <button class="gbtn neutral" data-gear="0">N</button>
-    <button class="gbtn neutral" data-gear="0">N</button>
-    <button class="gbtn neutral" data-gear="0">N</button>
+    <div class="gspacer"></div>
     <button class="gbtn" data-gear="2">2</button>
     <button class="gbtn" data-gear="4">4</button>
     <button class="gbtn" data-gear="-1">R</button>
