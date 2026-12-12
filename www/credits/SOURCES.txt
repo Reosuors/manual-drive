@@ -1,0 +1,18 @@
+SHIFT & ROAM REVIEW: 3D ASSET SOURCES
+
+Kenney (kenney.nl), Creative Commons Zero 1.0:
+https://creativecommons.org/publicdomain/zero/1.0/
+Car Kit 3.1: https://kenney.nl/assets/car-kit (Formula R: race; Sprint GT: sedan-sports; Trail XR: suv; Metro RS: hatchback-sports).
+City Kit Roads 2.2: https://kenney.nl/assets/city-kit-roads (street lights, traffic lights, bridge construction barriers).
+City Kit Suburban 2.0: https://kenney.nl/assets/city-kit-suburban (trees and houses).
+City Kit Commercial 2.1: https://kenney.nl/assets/city-kit-commercial (commercial buildings and towers).
+Obtained via Kenney's OpenGameArt listings; original packaged license notices are alongside this file. Selected OBJ meshes adapted for game scale with source palette baked to vertex colors.
+
+Oldham (user-supplied 3MF). Made with TerraPrinter (terraprinter.com): https://terraprinter.com/license/
+Map data © OpenStreetMap contributors (ODbL). Elevation: Copernicus DEM GLO-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA, and Mapzen Terrain Tiles on AWS.
+Building heights: Overture Maps Foundation (ODbL), incl. Microsoft, Esri Community Maps contributors, Google Open Buildings and USGS 3DEP.
+The print export was split into render meshes and a drivable surface. No original archive is shipped.
+
+Coastal Heights: fictional layout, terrain, bridge and game map made for this game. Buildings, street furniture and trees are Kenney. This is not a map of San Francisco. The supplied San Francisco photogrammetry was excluded from this review build.
+
+The existing Castelia assets (if enabled in a separate development copy) were not part of this asset-license check. The private review build does not include Castelia.

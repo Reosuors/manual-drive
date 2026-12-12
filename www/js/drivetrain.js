@@ -20,7 +20,9 @@
 
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
-  function Drivetrain() {
+  function Drivetrain(profile) {
+    this.mass = profile ? profile.mass : MASS;
+    this.power = profile ? profile.torque : 1;
     this.engineOn = false;
     this.rpm = 0;
     this.gear = 0;
@@ -119,7 +121,7 @@
     // --- engine speed ---
     if (this.engineOn) {
       var governed = !inGear || engage < 0.85; // ECU anti-stall helps until clutch is nearly fully engaged
-      var tEng = engineTorque(this.rpm, throttle, governed);
+      var tEng = engineTorque(this.rpm, throttle, governed) * this.power;
       // Lugging: combustion gets weak/unstable well below idle under load.
       if (inGear && engage > 0.5 && this.rpm < 750) tEng *= Math.max(this.rpm, 0) / 750;
       var friction = 14 + this.rpm * 0.0045;
@@ -130,7 +132,9 @@
       // Stall detection.
       var lugging = inGear && engage > 0.6 && this.rpm < 650 && Math.abs(this.speed) < 6;
       this.stallTimer = lugging ? this.stallTimer + dt : 0;
-      if (this.rpm < 420 && engage > 0.15 || this.rpm < 280 || this.stallTimer > 0.8) {
+      if (input.automatic && this.rpm < 760) {
+        this.rpm = 760; this.stallTimer = 0;
+      } else if (this.rpm < 420 && engage > 0.15 || this.rpm < 280 || this.stallTimer > 0.8) {
         this.engineOn = false;
         this.events.push('stall');
       } else if (lugging && this.stallTimer > 0.25) {
@@ -149,14 +153,14 @@
     var driveForce = inGear ? clutchTorque * ratio * 0.85 / WHEEL_RADIUS : 0;
     var brakeForceMax = brake * 9000 + (input.handbrake ? 7000 : 0);
     var drag = 0.14 * Math.sign(this.speed) + 0.00045 * this.speed * Math.abs(this.speed);
-    var netForce = driveForce - slope * MASS - drag * MASS;
+    var netForce = driveForce - slope * this.mass - drag * this.mass;
 
     if (Math.abs(this.speed) < 0.04 && brakeForceMax > Math.abs(netForce)) {
       this.speed = 0; // brakes hold the car (e.g. hill hold)
     } else {
       var brakeForce = Math.sign(this.speed || netForce) *
-        Math.min(brakeForceMax, Math.abs(netForce) + Math.abs(this.speed) * MASS / Math.max(dt, 0.001));
-      var accel = (netForce - (this.speed === 0 ? 0 : brakeForce)) / MASS;
+        Math.min(brakeForceMax, Math.abs(netForce) + Math.abs(this.speed) * this.mass / Math.max(dt, 0.001));
+      var accel = (netForce - (this.speed === 0 ? 0 : brakeForce)) / this.mass;
       var newSpeed = this.speed + accel * dt;
       // Brakes can stop the car but not reverse it.
       if (brakeForceMax > 0 && Math.sign(newSpeed) !== Math.sign(this.speed) &&

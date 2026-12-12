@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Manual Drive — learn manual driving free-roaming Oldham (Three.js + Capacitor)",
   "main": "index.js",
-  "scripts": { "test": "node tests/drivetrain.test.js" },
+  "scripts": { "test": "node tests/drivetrain.test.js && node tests/oldham.test.js" },
   "keywords": [],
   "author": "",
   "license": "ISC",

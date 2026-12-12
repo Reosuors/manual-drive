@@ -2,8 +2,9 @@
 <html lang="ar" dir="ltr">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="brand/mark.svg">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Manual Drive — تعلّم السواقة المانيوال</title>
+<title>Shift &amp; Roam</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin:0; padding:0; height:100%; overflow:hidden; background:#0b0b12;
@@ -259,9 +260,46 @@
     #gearStick { transform:scale(.92); transform-origin:bottom right; }
     #prompt { min-height:44px; }
   }
+
+  #autoShifter{display:none;position:fixed;right:125px;bottom:13px;z-index:9;padding:7px;gap:4px;flex-direction:column}
+  #autoShifter button{height:38px;width:49px;border:1px solid #6f56a3;border-radius:7px;color:#fff;background:#241937;font-size:16px;font-weight:800}
+  #autoShifter button.on{background:#5b3ab0;border-color:#decbff}
+  .auto #autoShifter{display:flex;right:147px}.auto #gearStick,.auto #pedalClutch,.auto #clutchWrap{display:none}
+  .inMenu #gauges,.inMenu #topbar,.inMenu #minimapWrap,.inMenu #steerWrap,.inMenu #gearStick,.inMenu #pedals,.inMenu #carBtns,.inMenu #autoShifter{visibility:hidden}
+  #mainMenu .menuCard{width:min(760px,98vw);padding:12px 18px 10px;touch-action:pan-y;overscroll-behavior:contain}
+  #mainMenu .moon,#mainMenu .titleAr{display:none}
+  #mainMenu .titleEn{font-size:clamp(21px,4vw,32px);margin:5px 0 0}
+  #mainMenu .sub{margin:4px 0 7px;font-size:13px}
+  #mainMenu #cityPick{margin:1px 0 8px;gap:5px}
+  .cityCard{font-family:inherit;color:#fff;padding:7px 3px;border-radius:12px;min-width:0}
+  .cityCard .ico{font-size:10px;letter-spacing:.12em;color:#baa5f4}.cityCard .nm{font-size:13px}.cityCard .ds{font-size:9px}.cityCard .badge{font-size:9px;margin-top:3px}
+  .garageLabel{font-weight:800;font-size:11px;color:#d6cbbf;margin:4px 0;letter-spacing:.02em}
+  #carPick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-bottom:8px}
+  .garageCar{min-width:0;padding:6px 2px 4px;background:#181326;color:#f8f1ff;border:1px solid #6b5388;border-top:3px solid var(--swatch);border-radius:8px;font:inherit}
+  .garageCar.on{background:#46297b;border-color:var(--swatch)}.garageCar strong,.garageCar small{display:block}.garageCar strong{font-size:12px}.garageCar small{font-size:9px;color:#d6cbe0}
+  #transmissionSeg{gap:5px;justify-content:center;margin-bottom:4px}#transmissionSeg button{min-width:0;max-width:180px;padding:5px;font-size:13px}
+  #mainMenu .menuBtn{padding:8px 6px;margin:4px 2px;font-size:14px;line-height:1.15}
+  #howto{font-size:10px;line-height:1.3;padding:5px;margin:4px 0 0;columns:unset;text-align:center}
+  .creditsBtn{display:inline-block;background:none;border:0;color:#d0bffa;min-height:28px;font:inherit;font-size:10px;text-decoration:underline}
+  #qualitySeg button{min-width:64px}#graphicsStats{color:#e1d4ff;font-size:11px;margin-top:3px}
+  .overlay .menuCard{touch-action:pan-y;overscroll-behavior:contain}
+  @media(max-height:470px){.cityCard .ds,.cityCard .badge{display:none} #mainMenu .cityCard{padding:5px;} }
+  @media(max-height:390px) and (orientation:landscape){#gauges{left:5px;width:104px}#tach{width:88px;height:53px}#speedMph{font-size:24px}#clutchWrap .lbl{font-size:7px}#topbar{left:114px;right:112px}#minimap{width:80px;height:80px}#wheel{width:88px;height:88px}#steerWrap{gap:4px}#carBtns{left:141px}.cbtn{width:80px}#gearStick{right:164px;transform:scale(.83)}.auto #autoShifter{right:132px}}
+  #clutchWrap .lbl{white-space:normal;line-height:1.1}
+  @media (orientation:landscape) and (max-height:500px){#settingsMenu h1{font-size:26px!important}#settingsMenu .sub{margin:3px 0 6px;font-size:13px}#settingsMenu .setRow{margin:4px 0}#settingsMenu .setLbl{margin-bottom:3px;font-size:13px}#settingsMenu .seg button{min-height:34px;padding:5px}#settingsMenu input[type=range]{height:24px}#settingsBack{margin:6px;padding:7px}}
+  .panel{backdrop-filter:none;-webkit-backdrop-filter:none}
+  .overlay:not(.open){visibility:hidden}
+  #mainMenu .menuCard{max-height:96dvh}
+  #speedKmh{white-space:nowrap}
+  #minimapLbl{white-space:normal;max-width:112px}
+  #topbar .tbtn{flex-shrink:0}
+  #prompt .en{line-height:1.05}
+  @media(max-width:760px){#minimapLbl{max-width:87px} #topbar .tbtn{min-width:38px;padding-inline:3px} }
+  html[data-quality='low'] .menuCard{backdrop-filter:none;-webkit-backdrop-filter:none}
 </style>
+<link rel="stylesheet" href="brand/interface.css">
 </head>
-<body>
+<body class="inMenu">
 <div id="scene"></div>
 <div id="rotatePrompt"><div class="card panel">
   <div class="icon">🔄📱</div>
@@ -270,7 +308,7 @@
 </div></div>
 
 <div id="topbar">
-  <div id="title" class="panel">Manual Drive<small>تعلّم السواقة المانيوال</small></div>
+  <div id="title" class="panel">Shift &amp; Roam<small>قيادة حرّة</small></div>
   <div id="prompt" class="panel">
     <div class="step" id="promptStep"></div>
     <div class="ar" id="promptAr"></div>
@@ -293,7 +331,7 @@
 </div>
 
 <div id="steerWrap">
-  <div id="wheel"><div id="wheelMark"></div><div id="wheelHub">🛞</div></div>
+  <div id="wheel"><div id="wheelMark"></div><div id="wheelHub">◆</div></div>
   <div id="steerBtns">
     <div class="sbtn panel" id="steerL">◀</div>
     <div class="sbtn panel" id="steerR">▶</div>
@@ -306,6 +344,9 @@
   <div id="mapDist"></div>
 </div>
 
+<div id="autoShifter" class="panel" aria-label="Automatic transmission">
+  <button type="button" data-auto="D" aria-label="Drive">D</button><button type="button" data-auto="N" aria-label="Neutral">N</button><button type="button" data-auto="R" aria-label="Reverse">R</button>
+</div>
 <div id="gearStick" class="panel">
   <div class="lbl">الغيار · GEAR</div>
   <div id="gate">
@@ -324,11 +365,11 @@
 
 <div id="pedals">
   <div class="pedal" id="pedalClutch">
-    <div class="track"><div class="fill"></div><div class="pad">🦶</div></div>
+    <div class="track"><div class="fill"></div><div class="pad">C</div></div>
     <div class="lbl">كلتش<small>CLUTCH</small></div>
   </div>
   <div class="pedal" id="pedalBrake">
-    <div class="track"><div class="fill"></div><div class="pad">🛑</div></div>
+    <div class="track"><div class="fill"></div><div class="pad">■</div></div>
     <div class="lbl">فرامل<small>BRAKE</small></div>
   </div>
   <div class="pedal" id="pedalGas">
@@ -338,65 +379,76 @@
 </div>
 
 <div id="carBtns">
-  <div class="cbtn panel" id="startBtn">🔑 تشغيل<small>START ENGINE</small></div>
-  <div class="cbtn panel on" id="handBtn">🅿️ فرامل يد<small>HANDBRAKE</small></div>
+  <div class="cbtn panel" id="startBtn">تشغيل<small>START ENGINE</small></div>
+  <div class="cbtn panel on" id="handBtn">فرامل يد<small>HANDBRAKE</small></div>
 </div>
 
 <div id="toast" class="panel"></div>
 
 <div class="overlay open" id="mainMenu">
   <div class="menuCard">
-    <div class="moon"></div>
-    <div class="titleAr">قيادة مانيوال</div>
-    <div class="titleEn">MANUAL DRIVE</div>
-    <div class="sub" id="menuSub">تعلّم السواقة المانيوال 🏙️</div>
-    <div id="cityPick"></div>
-    <button class="menuBtn" id="menuStart" data-ar="🏁 ابدأ القيادة" data-en="🏁 Start Driving">🏁 ابدأ القيادة</button>
-    <button class="menuBtn" id="menuLessons" data-ar="🎓 الدروس" data-en="🎓 Lessons">🎓 الدروس</button>
-    <button class="menuBtn secondary" id="menuSettings" data-ar="⚙️ الإعدادات" data-en="⚙️ Settings">⚙️ الإعدادات</button>
-    <div class="howto" id="howto"></div>
+    <aside class="brandSide">
+      <div class="brandLock"><img class="brandMark" src="brand/mark.svg" alt=""><span class="brandOver" data-ar="محاكي قيادة" data-en="Driving simulator">محاكي قيادة</span><h1 class="brandName">Shift <b>&amp;</b><br>Roam</h1><div class="sub" id="menuSub">اختار سيارتك وخذ طريقك.</div></div>
+      <div class="brandTag" data-ar="قيادة حرّة · دروس" data-en="FREE DRIVE / LESSONS">قيادة حرّة · دروس</div>
+    </aside>
+    <section class="garageBody">
+      <div class="sectionLabel" data-ar="اختار الخريطة" data-en="Choose a map">اختار الخريطة</div>
+      <div id="cityPick"></div>
+      <div class="garageLabel" data-ar="اختار السيارة" data-en="Choose a car">اختار السيارة</div>
+      <div id="carPick"></div>
+      <div class="seg" id="transmissionSeg"><button data-transmission="auto" data-ar="أوتوماتيك" data-en="Automatic">أوتوماتيك</button><button data-transmission="manual" data-ar="مانيوال" data-en="Manual">مانيوال</button></div>
+      <div class="garageActions"><button class="menuBtn" id="menuStart" data-ar="ابدأ القيادة" data-en="Start driving">ابدأ القيادة</button><button class="menuBtn secondary" id="menuLessons" data-ar="دروس المانيوال" data-en="Manual lessons">دروس المانيوال</button><button class="menuBtn secondary" id="menuSettings" data-ar="الإعدادات" data-en="Settings">الإعدادات</button></div>
+      <div class="garageFooter"><div class="howto" id="howto"></div><button type="button" class="creditsBtn" id="creditsOpen" data-ar="مصادر المجسّمات" data-en="3D asset credits">مصادر المجسّمات</button></div>
+    </section>
   </div>
 </div>
 
+
+<div class="overlay" id="creditsMenu"><div class="menuCard" style="text-align:start">
+  <h1 style="font-size:28px" data-ar="مصادر المجسّمات" data-en="3D asset credits">مصادر المجسّمات</h1>
+  <p><strong>Kenney · CC0 1.0</strong><br>Car Kit 3.1 · City Kit Roads 2.2 · City Kit Suburban 2.0 · City Kit Commercial 2.1<br>kenney.nl</p>
+  <p><strong>Oldham · Made with TerraPrinter</strong><br>Map data © OpenStreetMap contributors (ODbL). Elevation: Copernicus DEM GLO-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA, and Mapzen Terrain Tiles on AWS.<br>Building heights: Overture Maps Foundation (ODbL), incl. Microsoft, Esri Community Maps contributors, Google Open Buildings and USGS 3DEP.</p>
+  <button type="button" class="menuBtn" id="creditsClose" data-ar="رجوع" data-en="Back">رجوع</button>
+</div></div>
 <div class="overlay" id="pauseMenu">
   <div class="menuCard">
     <h1 style="font-size:38px" data-ar="إيقاف مؤقت" data-en="Paused">إيقاف مؤقت</h1>
-    <div class="sub" data-ar="خذ نفس… الكلتش ناطرك 😄" data-en="Take a breath… the clutch is waiting 😄">خذ نفس… الكلتش ناطرك 😄</div>
+    <div class="sub" data-ar="سيارتك بانتظارك" data-en="Your car is ready when you are.">سيارتك بانتظارك</div>
     <button class="menuBtn" id="pauseResume" data-ar="▶️ أكمل القيادة" data-en="▶️ Resume">▶️ أكمل القيادة</button>
     <button class="menuBtn secondary" id="pauseRestart" data-ar="🔄 إعادة البدء" data-en="🔄 Restart">🔄 إعادة البدء</button>
-    <button class="menuBtn secondary" id="pauseSettings" data-ar="⚙️ الإعدادات" data-en="⚙️ Settings">⚙️ الإعدادات</button>
+    <button class="menuBtn secondary" id="pauseSettings" data-ar="الإعدادات" data-en="Settings">الإعدادات</button>
     <button class="menuBtn secondary" id="pauseHome" data-ar="🏠 القائمة الرئيسية" data-en="🏠 Main Menu">🏠 القائمة الرئيسية</button>
   </div>
 </div>
 
 <div class="overlay" id="settingsMenu">
   <div class="menuCard">
-    <h1 style="font-size:38px" data-ar="⚙️ الإعدادات" data-en="⚙️ Settings">⚙️ الإعدادات</h1>
+    <h1 style="font-size:38px" data-ar="الإعدادات" data-en="Settings">الإعدادات</h1>
     <div class="sub" data-ar="ظبط اللعبة على موبايلك" data-en="Tune the game for your phone">ظبط اللعبة على موبايلك</div>
     <div class="setRow">
-      <div class="setLbl" data-ar="🎨 جودة الجرافيك" data-en="🎨 Graphics Quality">🎨 جودة الجرافيك</div>
+      <div class="setLbl" data-ar="جودة الجرافيك" data-en="Graphics Quality">جودة الجرافيك</div>
       <div class="seg" id="qualitySeg">
         <button data-q="low" data-ar="منخفضة" data-en="Low">منخفضة</button>
         <button data-q="medium" data-ar="متوسطة" data-en="Medium">متوسطة</button>
         <button data-q="high" data-ar="عالية" data-en="High">عالية</button>
         <button data-q="ultra" data-ar="فائقة" data-en="Ultra">فائقة</button>
       </div>
-      <div style="color:#9a8fb8;font-size:12px;margin-top:6px" id="qualityHint"></div>
+      <div style="color:#9a8fb8;font-size:12px;margin-top:6px" id="qualityHint"></div><div id="graphicsStats"></div>
     </div>
     <div class="setRow">
-      <div class="setLbl"><span data-ar="🔊 صوت المحرك" data-en="🔊 Engine Volume">🔊 صوت المحرك</span> · <span class="setVal" id="volVal"></span></div>
+      <div class="setLbl"><span data-ar="صوت المحرك" data-en="Engine Volume">صوت المحرك</span> · <span class="setVal" id="volVal"></span></div>
       <input type="range" id="volRange" min="0" max="100" step="1">
     </div>
     <div class="setRow">
-      <div class="setLbl"><span data-ar="🛞 حساسية الستيرنغ" data-en="🛞 Steering Sensitivity">🛞 حساسية الستيرنغ</span> · <span class="setVal" id="steerVal"></span></div>
+      <div class="setLbl"><span data-ar="حساسية الستيرنغ" data-en="Steering Sensitivity">حساسية الستيرنغ</span> · <span class="setVal" id="steerVal"></span></div>
       <input type="range" id="steerRange" min="50" max="170" step="5">
     </div>
     <div class="setRow">
-      <div class="setLbl"><span data-ar="🎥 بُعد الكاميرا" data-en="🎥 Camera Distance">🎥 بُعد الكاميرا</span> · <span class="setVal" id="camVal"></span></div>
+      <div class="setLbl"><span data-ar="بُعد الكاميرا" data-en="Camera Distance">بُعد الكاميرا</span> · <span class="setVal" id="camVal"></span></div>
       <input type="range" id="camRange" min="65" max="160" step="5">
     </div>
     <div class="setRow">
-      <div class="setLbl" data-ar="🌐 اللغة" data-en="🌐 Language">🌐 اللغة</div>
+      <div class="setLbl" data-ar="اللغة" data-en="Language">اللغة</div>
       <div class="seg" id="langSeg">
         <button data-lang="ar">العربية</button>
         <button data-lang="en">English</button>
@@ -407,7 +459,7 @@
 </div>
 
 <div id="loading"><div class="card panel">
-  <div class="moon"></div>
+  <img class="brandMark" src="brand/mark.svg" alt="">
   <div id="loadTitle">جاري تحميل المدينة…</div>
   <div id="loadLabel">Loading city…</div>
   <div id="loadTrack"><div id="loadBar"></div></div>
@@ -417,18 +469,26 @@
 <div id="fullMap">
   <canvas id="fullMapCanvas"></canvas>
   <div id="fullMapBar">
-    <div class="ttl">🗺️ الخريطة · Map</div>
+    <div class="ttl" data-ar="خريطة المدينة" data-en="City map">خريطة المدينة</div>
     <div id="fullMapDist"></div>
     <div class="fmbtn panel" id="fullMapZoomOut">−</div>
     <div class="fmbtn panel" id="fullMapZoomIn">+</div>
-    <div class="fmbtn panel" id="fullMapClear">إلغاء الوجهة · Clear</div>
-    <div class="fmbtn panel" id="fullMapClose">إغلاق · Close ✕</div>
+    <div class="fmbtn panel" id="fullMapClear" data-ar="إلغاء الوجهة" data-en="Clear destination">إلغاء الوجهة</div>
+    <div class="fmbtn panel" id="fullMapClose" data-ar="رجوع للقيادة ✕" data-en="Back to driving ✕">رجوع للقيادة ✕</div>
   </div>
 </div>
 
 <script src="js/three.min.js"></script>
 <script src="js/model-data.js"></script>
 <script src="js/drivetrain.js"></script>
+<script src="js/kenney-models.js"></script>
+<script src="js/review-config.js"></script>
+<script src="js/garage.js"></script>
+<script src="js/automatic.js"></script>
+<script src="js/coastal.js"></script>
+<script src="js/road-nav.js"></script>
+<script src="js/oldham.js"></script>
+<script src="js/worlds.js"></script>
 <script src="js/game.js"></script>
 </body>
 </html>

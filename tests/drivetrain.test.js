@@ -1,0 +1,24 @@
+'use strict';
+const assert=require('node:assert/strict');
+const Drive=require('../www/js/drivetrain.js');
+const Auto=require('../www/js/automatic.js');
+const dt=1/120;
+function run(d,a,t,input){for(let s=0;s<t/dt;s++){let c={throttle:0,brake:0,clutch:0,slopeAccel:0,...input,automatic:!!a};if(a)a.step(dt,d,c);d.step(dt,c);}}
+const d=new Drive({mass:1400,torque:1});
+assert.equal(d.startEngine(),true);
+assert.equal(d.selectGear(1,0),false);assert.equal(d.events.shift(),'grind');
+assert.equal(d.selectGear(1,1),true);
+run(d,null,.5,{clutch:1,throttle:.4});
+run(d,null,.7,{clutch:.5,throttle:.5});
+run(d,null,2,{clutch:0,throttle:.85});
+assert.ok(d.speed>4 && d.engineOn,'manual launch');
+assert.equal(d.selectGear(2,1),true);run(d,null,1.5,{clutch:0,throttle:.85});assert.ok(d.speed>7);
+run(d,null,4,{clutch:1,brake:1});assert.ok(Math.abs(d.speed)<.05);
+assert.equal(d.selectGear(-1,1),true);run(d,null,.5,{clutch:.53,throttle:.55});run(d,null,1,{clutch:0,throttle:.6});assert.ok(d.speed<-.5);
+const a=new Auto(), e=new Drive({mass:1250,torque:1.1});
+run(e,a,9,{throttle:1});assert.ok(e.engineOn && e.gear>=2 && e.speed>13,'automatic upshift');
+assert.equal(a.select('R',e.speed,0),false);assert.equal(a.mode,'D');
+run(e,a,10,{brake:1});assert.ok(Math.abs(e.speed)<.05 && e.engineOn,'automatic stop');
+assert.equal(a.select('R',e.speed,1),true);run(e,a,3,{throttle:.85});assert.ok(e.speed< -3,'automatic reverse');
+assert.equal(a.select('N',e.speed,0),true);run(e,a,1,{});assert.equal(e.gear,0);assert.equal(a.select('junk',0,1),false);
+console.log('Manual launch, shift, brake and reverse; automatic start, upshift, direction interlock, brake, reverse and neutral passed.');
